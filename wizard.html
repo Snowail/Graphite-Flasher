@@ -16,7 +16,8 @@ main{max-width:1060px;margin:auto;padding:36px 30px}.brand{display:flex;gap:14px
 h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:-.7px}h2{font-size:18px;margin-bottom:14px}
 .hint{color:var(--muted);margin:8px 0 20px}.row{display:flex;gap:10px;align-items:center}.row>*{min-width:0}#workflow-choice .row{flex-wrap:wrap}#workflow-choice button{flex:1 1 auto;white-space:normal;text-align:center;line-height:1.4}#existing-archive{overflow-wrap:anywhere}
 label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
-input[type=text], input[type=password], select{background:#111418;color:var(--fg);border:1px solid #363e45;border-radius:8px;padding:11px 12px;width:100%;font:inherit}
+input[type=text], input[type=password], select, textarea{background:#111418;color:var(--fg);border:1px solid #363e45;border-radius:8px;padding:11px 12px;width:100%;font:inherit}
+textarea{resize:vertical;min-height:72px;overflow-wrap:anywhere}input[type=file]{max-width:100%;color:var(--muted);padding:8px 0}input::file-selector-button{font:inherit;color:var(--fg);background:#30363c;border:0;border-radius:7px;padding:8px 13px;margin-right:10px;cursor:pointer}.fingerprint{font-family:ui-monospace,monospace;overflow-wrap:anywhere}.key-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.key-row label{color:var(--fg)}
 button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 19px;white-space:nowrap;color:#142019;background:var(--green);cursor:pointer}
 button:disabled{opacity:.38;cursor:not-allowed}.secondary{color:var(--fg);background:#30363c}
 .status{display:flex;gap:9px;align-items:center;color:var(--muted);margin-top:16px;font-size:13px}
@@ -28,24 +29,37 @@ footer{font-size:12px;color:var(--muted);margin-top:20px}
 [hidden]{display:none!important}@media(max-width:700px){main{padding:24px 16px}.grid{display:block}nav{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}.step{padding:3px 0}.facts{grid-template-columns:1fr}.row{flex-wrap:wrap}.row button{width:100%}}
 </style>
 </head>
-<body><main><div class="brand"><div class="logo">◈</div><div><strong>PonWrt Graphite</strong><div class="muted">刷机助手 · 本地开发预览</div></div></div>
-<div class="grid"><nav><div class="step active" id="s1"><span>1</span>连接设备</div><div class="step" id="s2"><span>2</span>备份数据</div><div class="step" id="s3"><span>3</span>安装准备</div><div class="step"><span>4</span>完成</div></nav>
+<body><main><div class="brand"><div class="logo">◈</div><div><strong>PonWrt Graphite</strong><div class="muted">刷机助手 · 1.0.0</div></div></div>
+<div class="grid"><nav><div class="step active" id="s1"><span>1</span>连接设备</div><div class="step" id="s2"><span>2</span>备份数据</div><div class="step" id="s3"><span>3</span>安装准备</div><div class="step" id="s4"><span>4</span>完成</div></nav>
 <section><h1>安装前的准备</h1><p class="hint" id="workflow-intro">将电脑网线直连光猫，选择设备当前的系统。</p>
-<div class="card" id="workflow-choice"><h2>正在使用哪种系统？</h2><div class="row"><button id="choose-stock" class="secondary">原厂系统</button><button id="choose-existing" class="secondary">已刷入 OpenWrt / ImmortalWrt</button><button id="choose-recovery" class="secondary">U-Boot 恢复页</button></div></div>
+<div class="card" id="workflow-choice"><h2>你需要进行什么操作？</h2><div class="row"><button id="choose-uboot" class="secondary">仅更新 U-Boot</button><button id="choose-stock" class="secondary">原厂系统</button><button id="choose-existing" class="secondary">已刷入 OpenWrt / ImmortalWrt</button><button id="choose-recovery" class="secondary">U-Boot 恢复页</button></div></div>
 <p class="hint" id="existing-fault" hidden>引导更新结果待确认。请保持供电，检查串口与当前设备状态；本次会话停止刷写。</p>
 <div class="card" id="existing-connect" hidden>
-<h2>01 · 连接现有系统</h2>
-<p class="hint">适用于 OpenWrt、ImmortalWrt、PonWrt、ZWRt、OpenONU。使用已授权的 root SSH 密钥登录。</p>
-<label for="existing-address">管理地址</label>
+<h2 id="existing-connect-title">01 · 连接设备</h2>
+<p class="hint" id="existing-connect-guide">通过内置 SSH 识别设备。使用已授权的 root 私钥。</p>
+<label for="existing-address">光猫管理地址</label>
 <input id="existing-address" type="text" value="192.168.1.1" autocomplete="off">
-<label for="existing-hosts">已核对的主机密钥文件（known_hosts）</label>
-<input id="existing-hosts" type="text" autocomplete="off" placeholder="本机文件路径">
-<label for="existing-key">SSH 登录私钥</label>
-<input id="existing-key" type="text" autocomplete="off" placeholder="本机已授权私钥路径">
-<p class="muted">主机密钥请与设备控制台核对；文件中只保留这台设备的一条记录。私钥仅由本机 SSH 使用。</p>
-<label><input type="checkbox" id="existing-isolated"> 已拔掉光纤，电脑通过专用网线直连</label>
 <label><input type="checkbox" id="existing-standard"> 已核对机身为标准版 Nokia XG-040G-MD</label>
-<div class="row"><button id="existing-detect">识别设备与布局</button></div>
+<label id="existing-isolated-label"><input type="checkbox" id="existing-isolated"> 已通过专用网线直连设备</label>
+<div class="row"><button id="ssh-probe">检查 SSH 主机</button></div>
+<div id="ssh-host" hidden style="margin-top:18px">
+ <div class="fact"><small>SSH 主机指纹 · <span id="ssh-algorithm"></span></small><b class="fingerprint" id="ssh-fingerprint"></b><p class="status" id="ssh-trust-state"></p></div>
+ <div id="ssh-untrusted" hidden>
+  <p class="hint">首次连接，请与设备端或你此前保存的可信指纹核对。确认后由助手保存该设备的主机公钥。</p>
+  <label><input type="checkbox" id="ssh-verified"> 已通过可信渠道核对上述指纹</label>
+  <button id="ssh-confirm">确认可信主机</button>
+ </div>
+</div>
+<div id="ssh-key-box" hidden style="margin-top:16px">
+ <label>SSH 登录私钥</label>
+ <div class="key-row"><label><input type="radio" name="ssh-key-mode" value="file" checked> 选择私钥文件</label><label><input type="radio" name="ssh-key-mode" value="paste"> 粘贴私钥文本</label></div>
+ <div id="ssh-key-file-wrap"><input type="file" id="ssh-key-file" aria-label="选择 SSH 私钥文件"><p class="muted">选择已授权的私钥文件，而不是 .pub 公钥。</p></div>
+ <div id="ssh-key-paste-wrap" hidden><textarea id="ssh-key-text" autocomplete="off" spellcheck="false" aria-label="粘贴 SSH 私钥文本" placeholder="在此粘贴完整私钥文本（内容隐藏）"></textarea><button id="ssh-key-clear" class="secondary" type="button">清除</button></div>
+ <label for="ssh-passphrase">私钥解锁密码（如果有）</label>
+ <input id="ssh-passphrase" type="password" autocomplete="off" placeholder="未加密私钥留空">
+ <p class="muted">私钥仅用于本次本机 SSH 连接，不保存其内容。</p>
+ <button id="existing-detect">连接并识别设备</button>
+</div>
 <p class="status" id="existing-connect-status" role="status"></p>
 <div class="facts" id="existing-facts" hidden>
 <div class="fact"><small>当前系统</small><b id="existing-os"></b></div>
@@ -63,8 +77,8 @@ footer{font-size:12px;color:var(--muted);margin-top:20px}
 <p class="hint" id="existing-archive"></p>
 </div>
 <div class="card" id="existing-stage-card" hidden>
-<h2>03 · 安装准备</h2>
-<p class="hint">先核对 Graphite U-Boot，再安装目标固件。保留现有校准和身份分区；系统配置单独保存。</p>
+<h2 id="existing-stage-title">03 · 安装准备</h2>
+<p class="hint" id="existing-stage-guide">先核对 Graphite U-Boot，再安装目标固件。保留现有校准和身份分区；系统配置单独保存。</p>
 <div class="row"><button id="existing-stage">校验引导与固件</button></div>
 <p class="status" id="existing-stage-status" role="status"></p>
 <div class="facts" id="existing-stage-facts" hidden>
@@ -74,9 +88,9 @@ footer{font-size:12px;color:var(--muted);margin-top:20px}
 </div>
 <div id="existing-update-confirm" hidden>
 <p class="hint">更新引导期间请保持供电和网线连接。</p>
-<label><input type="checkbox" id="existing-rescue"> 已准备独立串口救援</label>
-<label><input type="checkbox" id="existing-secure"> 已从串口确认 SECURE_AREA=0</label>
-<div class="row"><button id="existing-update">更新 Graphite U-Boot（实验）</button></div>
+<label><input type="checkbox" id="existing-rescue"> <span id="existing-rescue-copy">已准备恢复方式</span></label>
+<label id="existing-secure-label"><input type="checkbox" id="existing-secure"> 已从串口确认 SECURE_AREA=0</label>
+<div class="row"><button id="existing-update">确认更新 U-Boot</button></div>
 </div>
 <div class="row" id="existing-recovery-next" hidden><button id="existing-use-recovery">进入恢复页校验</button></div>
 </div>
@@ -147,19 +161,49 @@ async function post(path,data){const res=await fetch(path,{method:'POST',headers
 by('stock-check').onclick=async()=>{const b=by('stock-check'),r=by('stock-result');b.disabled=true;r.textContent='正在比对…';try{const v=await post('/api/stock-check',{path:by('stock-file').value.trim()});r.textContent='✓ 原始文件内容一致：'+v.report.partitions.map(p=>p.name+'（'+p.bytes+' 字节）').join('、')+'。请随原机器保存。'}catch(e){r.textContent=e.message}finally{b.disabled=false}};
 by("stock-capture").onclick=async()=>{
 try{await post("/api/stock-capture",{alias:by("stock-alias").value.trim(),dest:by("stock-dest").value.trim(),standard:by("stock-model").checked});by("stock-job").textContent="正在连接…"}catch(e){by("stock-job").textContent=e.message}};
-let current=false,device=null,mode="recovery",stockSession=null;
+let current=false,device=null,mode="recovery",stockSession=null,embeddedHost=null,pastedKey="";
+function clearPrivateKey(){pastedKey="";by("ssh-key-text").value="";by("ssh-key-file").value="";by("ssh-passphrase").value=""}
+function clearSSH(){embeddedHost=null;clearPrivateKey();by("ssh-host").hidden=true;by("ssh-key-box").hidden=true;by("ssh-verified").checked=false;by("existing-facts").hidden=true;by("existing-connect-status").textContent=""}
+function showHost(h){
+ embeddedHost=h;by("ssh-host").hidden=false;by("ssh-algorithm").textContent=h.algorithm;by("ssh-fingerprint").textContent=h.fingerprint;
+ by("ssh-trust-state").textContent=h.trusted?"✓ 已匹配可信主机":"首次连接 · 等待核对";
+ by("ssh-untrusted").hidden=h.trusted;by("ssh-key-box").hidden=!h.trusted;by("ssh-verified").checked=false;
+}
+for(const radio of document.querySelectorAll('input[name="ssh-key-mode"]'))radio.onchange=()=>{
+ clearPrivateKey();const file=radio.value==="file";by("ssh-key-file-wrap").hidden=!file;by("ssh-key-paste-wrap").hidden=file;
+};
+by("ssh-key-text").addEventListener("paste",e=>{
+ e.preventDefault();const text=e.clipboardData?.getData("text/plain")||"";
+ if(text.length>32768){pastedKey="";by("ssh-key-text").value="";by("existing-connect-status").textContent="私钥文本过长";return}
+ pastedKey=text;by("ssh-key-text").value=text?"●".repeat(Math.min(72,text.length)):"";
+});
+by("ssh-key-text").addEventListener("beforeinput",e=>e.preventDefault());
+by("ssh-key-clear").onclick=()=>{pastedKey="";by("ssh-key-text").value=""};
+
 function selectMode(m){
- mode=m;showDevice(null);
- for(const choice of ["stock","existing","recovery"])by("choose-"+choice).classList.toggle("secondary",m!==choice);
- by("workflow-intro").textContent=m==="stock"?"从原厂网页完成身份验证、开启维护通道，并创建首份设备备份。":m==="existing"?"通过现有系统识别设备，备份当前数据并准备 Graphite 引导和固件。":"进入 U-Boot 恢复页，识别设备、备份并检查匹配的 Graphite 引导与固件。";
+ const prior=mode;mode=m;showDevice(null);clearSSH();
+ if(prior!==m&&(prior==="existing"||prior==="uboot"))post("/api/ssh-reset",{}).catch(()=>{});
+ for(const choice of ["stock","existing","recovery","uboot"])by("choose-"+choice).classList.toggle("secondary",m!==choice);
+ by("workflow-intro").textContent=m==="uboot"?"只更新 Graphite U-Boot，引导验证完成后重启即可继续使用当前系统。":m==="stock"?"从原厂网页完成身份验证、开启维护通道，并创建首份设备备份。":m==="existing"?"通过现有系统识别设备，备份当前数据并准备 Graphite 引导和固件。":"进入 U-Boot 恢复页，识别设备、备份并检查匹配的 Graphite 引导与固件。";
  by("stock-web-card").hidden=m!=="stock";
  by("recovery-device").hidden=m!=="recovery";
  by("recovery-status").hidden=m!=="recovery";
- by("existing-connect").hidden=m!=="existing";
+ const installed=m==="existing"||m==="uboot";
+ by("existing-connect").hidden=!installed;
+ by("existing-connect-title").textContent=m==="uboot"?"01 · 连接光猫":"01 · 连接现有系统";
+ by("existing-connect-guide").textContent=m==="uboot"?"通过内置 SSH 连接当前光猫，同一局域网即可。":"通过内置 SSH 连接 OpenWrt 系列系统，使用已授权的 root 私钥。";
+ by("existing-isolated-label").hidden=m==="uboot";
+ by("existing-stage-title").textContent=m==="uboot"?"03 · 更新引导程序":"03 · 安装准备";
+ by("existing-stage-guide").textContent=m==="uboot"?"校验本机引导与签名目标，仅更新 FIP 引导卷。":"核对 Graphite U-Boot 和与机型匹配的系统固件。";
+ by("existing-stage").textContent=m==="uboot"?"下载并校验 U-Boot":"校验引导与固件";
+ by("existing-rescue-copy").textContent=m==="uboot"?"已保存备份，电源稳定并准备恢复方式":"已准备独立串口救援";
+ by("existing-secure-label").hidden=m==="uboot";
+ by("existing-update").textContent=m==="uboot"?"确认更新 U-Boot":"更新 Graphite U-Boot（实验）";
+ by("s4").classList.remove("active");
  by("existing-backup-card").hidden=true;by("existing-stage-card").hidden=true;
- by("stock-ssh-details").hidden=m==="existing";
- by("stock-stream-import").closest("details").hidden=m==="existing";
- by("stock-check").closest("details").hidden=m==="existing";
+ by("stock-ssh-details").hidden=installed;
+ by("stock-stream-import").closest("details").hidden=installed;
+ by("stock-check").closest("details").hidden=installed;
  by("recovery-guide").hidden=true;
  by("stock-direct").hidden=true;
  by("stock-connected-summary").hidden=true;by("stock-connect-form").hidden=false;
@@ -168,16 +212,39 @@ function selectMode(m){
 }
 by("choose-stock").onclick=()=>selectMode("stock");
 by("choose-existing").onclick=()=>selectMode("existing");
+by("choose-uboot").onclick=()=>selectMode("uboot");
 by("choose-recovery").onclick=()=>selectMode("recovery");
+by("ssh-probe").onclick=async()=>{
+ const b=by("ssh-probe");b.disabled=true;clearSSH();by("existing-backup-card").hidden=true;by("existing-stage-card").hidden=true;
+ by("existing-connect-status").textContent="正在核对主机…";
+ try{const r=await post("/api/ssh-probe",{address:by("existing-address").value.trim(),mode,standard:by("existing-standard").checked,isolated:by("existing-isolated").checked});showHost(r.host);by("existing-connect-status").textContent=r.host.trusted?"请选择已授权私钥":"请核对主机指纹"}
+ catch(e){by("existing-connect-status").textContent=e.message}
+ finally{b.disabled=false}
+};
+by("ssh-confirm").onclick=async()=>{
+ if(!embeddedHost||!by("ssh-verified").checked){by("existing-connect-status").textContent="请先核对主机指纹";return}
+ const b=by("ssh-confirm");b.disabled=true;
+ try{const r=await post("/api/ssh-confirm",{probe_id:embeddedHost.id,verified:true});showHost(r.host);by("existing-connect-status").textContent="请选择已授权私钥"}
+ catch(e){clearSSH();by("existing-connect-status").textContent=e.message}
+ finally{b.disabled=false}
+};
 by("existing-detect").onclick=async()=>{
  const b=by("existing-detect");b.disabled=true;
- by("existing-connect-status").textContent="正在通过 SSH 识别…";
- by("existing-facts").hidden=true;by("existing-backup-card").hidden=true;by("existing-stage-card").hidden=true;by("existing-rescue").checked=false;by("existing-secure").checked=false;
+ let keyText="",password=by("ssh-passphrase").value;
+ by("existing-connect-status").textContent="正在通过 SSH 登录…";
  try{
-  const r=await post("/api/existing-inspect",{address:by("existing-address").value.trim(),pinned_hosts:by("existing-hosts").value.trim(),identity:by("existing-key").value.trim(),isolated:by("existing-isolated").checked,standard:by("existing-standard").checked});
-  renderExisting(r.existing,false,true);
+  if(!embeddedHost?.trusted)throw new Error("请先核对 SSH 主机");
+  const inputMode=document.querySelector('input[name="ssh-key-mode"]:checked').value;
+  if(inputMode==="file"){
+   const f=by("ssh-key-file").files[0];if(!f||f.size>32768)throw new Error("请选择有效的 SSH 私钥文件");
+   keyText=await f.text();
+  }else keyText=pastedKey;
+  if(!keyText)throw new Error("请选择或粘贴私钥");
+  clearPrivateKey();
+  const r=await post("/api/ssh-auth",{probe_id:embeddedHost.id,private_key:keyText,passphrase:password});
+  by("ssh-key-box").hidden=true;renderExisting(r.existing,false,true);
  }catch(e){by("existing-connect-status").textContent=e.message}
- finally{b.disabled=false}
+ finally{keyText=password="";clearPrivateKey();b.disabled=false}
 };
 by("existing-backup").onclick=async()=>{
  by("existing-backup").disabled=true;by("existing-backup-status").textContent="正在备份…";
@@ -190,10 +257,10 @@ by("existing-stage").onclick=async()=>{
  catch(e){by("existing-stage-status").textContent=e.message;by("existing-stage").disabled=false}
 };
 by("existing-update").onclick=async()=>{
- if(!by("existing-rescue").checked||!by("existing-secure").checked){by("existing-stage-status").textContent="请先确认串口救援和安全启动条件。";return}
- if(!confirm("确认仅更新 Graphite U-Boot？中途断电可能需要串口救援，不会重建 UBI 或改写校准与身份分区。"))return;
+ if(!by("existing-rescue").checked||(mode!=="uboot"&&!by("existing-secure").checked)){by("existing-stage-status").textContent="请先确认备份和恢复准备。";return}
+ if(!confirm(mode==="uboot"?"确认仅更新 U-Boot？完成后请重启光猫，现有系统与设置继续保留。":"确认实验引导更新？"))return;
  by("existing-update").disabled=true;by("existing-stage-status").textContent="正在写入并回读引导…";
- try{await post("/api/existing-update",{confirmation:"UPDATE GRAPHITE U-BOOT",rescue_confirm:true,secure_area_zero:true})}
+ try{await post("/api/existing-update",mode==="uboot"?{confirmation:"INSTALL GRAPHITE U-BOOT 1.0.0",rescue_confirm:true}:{confirmation:"UPDATE GRAPHITE U-BOOT",rescue_confirm:true,secure_area_zero:true})}
  catch(e){by("existing-stage-status").textContent=e.message}
 };
 by("existing-use-recovery").onclick=()=>{
@@ -201,7 +268,7 @@ by("existing-use-recovery").onclick=()=>{
  selectMode("recovery");
 };
 function renderExisting(e,busy,release,operation,message,progress){
- if(mode!=="existing"||!e)return;
+ if((mode!=="existing"&&mode!=="uboot")||!e||(e.mode&&e.mode!==mode))return;
  const d=e.snapshot;
  by("existing-facts").hidden=false;
  by("existing-os").textContent=d.distribution+" "+d.release;
@@ -219,7 +286,8 @@ function renderExisting(e,busy,release,operation,message,progress){
  by("existing-stage-card").hidden=!e.archive;
  by("existing-stage").disabled=busy||!release||!e.archive;
  by("existing-stage-facts").hidden=!e.stage;
- by("existing-recovery-next").hidden=!e.stage?.bootloader_matches||e.stage?.provisioning_blocked===true;
+ by("existing-recovery-next").hidden=mode==="uboot"||!e.stage?.bootloader_matches||e.stage?.provisioning_blocked===true;
+ by("s4").classList.toggle("active",mode==="uboot"&&e.stage?.update_state==="complete");
  by("existing-update-confirm").hidden=!e.stage?.execution_available;
  by("existing-update").disabled=busy||!e.stage?.execution_available;
  if(e.stage){
@@ -274,7 +342,7 @@ const box=by("migration-stages");box.replaceChildren(...migration.stages.map((st
 by("migration-blocker").textContent=migration.blocker||"";by("migration-start").disabled=s.busy||!!s.flash||s.existing_update_fault||!migration.enabled;by("migration-auth").hidden=!migration.enabled;by("migration-proof-retry").hidden=!migration.proof_retry;by("migration-proof-retry").disabled=s.busy||!migration.proof_retry;by("migration-proof-retry").textContent=migration.wait_phase==="commit-pending"?"继续确认持久记录":migration.wait_phase==="committed-await-boot"?"启动后继续等待证明":"继续等待交接证明";}
 
 for(const id of ["stock-direct-dest","stock-stream-dest"]){if(!by(id).value)by(id).value=s.default_dest}
-for(const id of ["stock-open","stock-service-open","stock-probe","stock-telnet-backup","stock-stream-import","stock-change","stock-existing-next","stock-login-link","choose-stock","choose-existing","choose-recovery","existing-detect"]){by(id).disabled=s.busy||!!s.flash}
+for(const id of ["stock-open","stock-service-open","stock-probe","stock-telnet-backup","stock-stream-import","stock-change","stock-existing-next","stock-login-link","choose-stock","choose-existing","choose-recovery","choose-uboot","existing-detect","ssh-probe","ssh-confirm"]){by(id).disabled=s.busy||!!s.flash}
 for(const [op,id] of [["stock-telnet-capture","stock-direct-result"],["stock-import-stream","stock-stream-result"]]){if(s.operation===op)by(id).textContent=s.busy?(s.progress?"采集并校验 "+Math.floor(100*s.progress.done/s.progress.total)+"%":"正在连接或准备采集器…"):s.message}
 if(!by('stock-dest').value)by('stock-dest').value=s.default_dest;by('stock-capture').disabled=s.busy||!!s.flash;if(s.operation==='stock-capture')by('stock-job').textContent=s.busy?(s.progress?'正在采集或复读校验 '+s.progress.target+' · '+Math.floor(100*s.progress.done/s.progress.total)+'%':'正在连接…'):s.message;if(!by('dest').value)by('dest').value=s.default_dest;if(mode==='recovery'&&s.device&&!current)showDevice(s.device);by('backup').disabled=s.busy||!!s.flash;by('detect').disabled=s.busy||!!s.flash;by('progress').hidden=!s.busy||!s.progress;
 if(s.progress){by('progress').value=s.progress.done*100/s.progress.total;by('job').textContent=s.progress.target+' · '+Math.round(by('progress').value)+'%'}
@@ -286,6 +354,8 @@ by("recovery-guide").hidden=mode!=="recovery"||!s.device||!!s.bootloader?.ready;
 if(mode==="recovery"&&s.device)by("recovery-guide").textContent=s.bootloader?.message||"先确认 Graphite U-Boot 与可信发布包匹配，再安装系统。";
 if(!by("existing-dest").value)by("existing-dest").value=s.default_dest;
 renderExisting(s.existing,s.busy,s.release,s.operation,s.message,s.progress);
+if(mode==="uboot"&&!s.existing_official){by("existing-stage").disabled=true;if(s.existing?.archive)by("existing-stage-status").textContent="等待匹配的正式 U-Boot 签名发行清单。"}
+
 if(canPrepare){const known=device.layout.variant_known===true;by('release-label').textContent=s.release;by('variant-label').textContent=known?device.layout.variant:'待确认';by('variant-check').hidden=known;
 by('bootloader-gate').textContent=s.bootloader?.message||'请先核对 Graphite U-Boot。';
 by('prepare').disabled=s.busy||!!s.flash||!s.bootloader?.ready||(known?device.layout.variant!=='standard':!by('standard').checked);

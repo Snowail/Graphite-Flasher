@@ -1,4 +1,4 @@
 @echo off
 setlocal
-py -3 "%~dp0wizard.py" %*
+py -3 "%~dp0launch.py" %*
 if errorlevel 1 pause

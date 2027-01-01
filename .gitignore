@@ -12,3 +12,6 @@ release/
 *.pem
 *.zip
 *.tar.gz
+
+.runtime/
+release/

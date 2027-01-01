@@ -20,12 +20,12 @@ import platform
 DEFAULT_DEST = Path.home() / "Graphite-backups"
 
 
-def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=None, lab_write=False, stock_capturer=capture_alias, stock_importer=import_stream, access_checker=stock_web.access_check, telnet_capturer=capture_direct, existing_probe=stock_web.probe_existing, migration_adapter=None, md_candidate=False, existing_ssh_factory=existing.SSH, existing_md_candidate=False, production=False):
+def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=None, lab_write=False, stock_capturer=capture_alias, stock_importer=import_stream, access_checker=stock_web.access_check, telnet_capturer=capture_direct, existing_probe=stock_web.probe_existing, migration_adapter=None, md_candidate=False, existing_ssh_factory=existing.SSH, existing_md_candidate=False, production=False, embedded_manager=None, official_fip_fetch=None):
     token = secrets.token_urlsafe(32)
     lock = threading.Lock()
     state = {"busy": False, "address": "", "device": None, "progress": None,
              "message": "", "archive": None, "review": None, "operation": None}
-    pending = {"plan": None,"capture":None,"stock_session":None,"existing":None,"existing_capture":None,"existing_stage":None,"bootloader":None,"proof_retry":None}
+    pending = {"plan": None,"capture":None,"stock_session":None,"existing":None,"existing_capture":None,"existing_stage":None,"bootloader":None,"proof_retry":None,"ssh_probe":None,"existing_mode":None}
     state["flash"] = None
     state["stock_web"] = None
     state["migration"] = None
@@ -52,6 +52,19 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
         if lab_write or md_candidate or existing_md_candidate or migration_adapter is not None or bundle is None or platform.system()!="Linux":
             raise FlasherError("Production mode requires an enrolled local bundle and isolated native Linux")
         validate(root,raw,sig,trusted_key)
+    from embedded_ssh import SSHManager
+    from existing_release import validate_catalog as verify_official,fetch_fip,CONFIRMATION as OFFICIAL_CONFIRMATION
+    manager=embedded_manager if embedded_manager is not None else SSHManager()
+    fetch_official=official_fip_fetch if official_fip_fetch is not None else fetch_fip
+    state["existing_official"]=False
+    if bundle is not None and not (production or lab_write or md_candidate or existing_md_candidate):
+        try:state["existing_official"]=verify_official(bundle,trusted_key)
+        except FlasherError:pass
+    def reset_embedded():
+        old=pending.get("existing")
+        if old and hasattr(old[0],"dispose"):old[0].dispose()
+        pending.update(existing=None,existing_capture=None,existing_stage=None,ssh_probe=None,existing_mode=None)
+        state["existing"]=None
     state["production_write"] = bool(production)
     stock_write = bool(production or lab_write and (migration_adapter or md_candidate))
     html = Path(__file__).with_name("wizard.html").read_text(encoding="utf-8")
@@ -104,26 +117,83 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
         def do_POST(self):
             if not self.authorized() or self.headers.get("Origin") != self.origin():
                 return self.obj(403, {"error": "Invalid session"})
-            if self.path not in ("/api/inspect", "/api/backup", "/api/prepare", "/api/execute", "/api/stock-check","/api/stock-capture","/api/stock-import-stream","/api/stock-telnet-capture","/api/stock-start","/api/stock-management","/api/stock-access-check","/api/stock-select-existing","/api/first-install","/api/first-install-proof-retry","/api/route-probe","/api/existing-inspect","/api/existing-backup","/api/existing-stage","/api/existing-update"):
+            if self.path not in ("/api/inspect", "/api/backup", "/api/prepare", "/api/execute", "/api/stock-check","/api/stock-capture","/api/stock-import-stream","/api/stock-telnet-capture","/api/stock-start","/api/stock-management","/api/stock-access-check","/api/stock-select-existing","/api/first-install","/api/first-install-proof-retry","/api/route-probe","/api/existing-inspect","/api/existing-backup","/api/existing-stage","/api/existing-update","/api/ssh-probe","/api/ssh-confirm","/api/ssh-auth","/api/ssh-reset"):
                 return self.obj(404, {"error": "Operation unavailable"})
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 8192:
+                if not 0 < length <= (65536 if self.path=="/api/ssh-auth" else 8192):
                     raise ValueError
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError
             except (ValueError, OSError):
                 return self.obj(400, {"error": "Invalid request"})
+            if self.path in ("/api/ssh-probe","/api/ssh-confirm","/api/ssh-auth","/api/ssh-reset"):
+                op=self.path.rsplit("/",1)[-1]
+                with lock:
+                    if state["busy"] or state["flash"] is not None:
+                        return self.obj(409,{"error":"请先完成当前任务"})
+                    if op=="ssh-reset":
+                        if data:return self.obj(400,{"error":"请求无效"})
+                        reset_embedded()
+                        return self.obj(200,{"reset":True})
+                    if op=="ssh-probe":
+                        if (set(data)!={"address","mode","standard","isolated"} or not isinstance(data["address"],str)
+                                or data["mode"] not in ("existing","uboot")):
+                            return self.obj(400,{"error":"请输入管理地址并确认当前设备"})
+                        reset_embedded()
+                        pending.update(plan=None,capture=None,stock_session=None,bootloader=None)
+                        state.update(address="",device=None,archive=None,review=None,stock_web=None,migration=None,bootloader=None)
+                    elif pending["ssh_probe"] is None:
+                        return self.obj(400,{"error":"请先核对 SSH 主机"})
+                    elif op=="ssh-confirm" and set(data)!={"probe_id","verified"}:
+                        return self.obj(400,{"error":"请确认当前主机指纹"})
+                    elif op=="ssh-auth" and set(data)!={"probe_id","private_key","passphrase"}:
+                        return self.obj(400,{"error":"请选择或粘贴 SSH 私钥"})
+                    state.update(busy=True,operation=op,progress=None,message="")
+                    probe=pending["ssh_probe"]
+                t=None
+                try:
+                    if op=="ssh-probe":
+                        probe=manager.probe(data["address"],data["mode"],data["standard"],data["isolated"])
+                        with lock:pending["ssh_probe"]=probe
+                        return self.obj(200,{"host":probe.public()})
+                    if op=="ssh-confirm":
+                        probe=manager.confirm(probe,data["probe_id"],data["verified"])
+                        with lock:pending["ssh_probe"]=probe
+                        return self.obj(200,{"host":probe.public()})
+                    # Secrets never enter state, responses, backup manifests or logs.
+                    text=data.pop("private_key")
+                    passphrase=data.pop("passphrase")
+                    try:t=manager.authenticate(probe,data["probe_id"],text,passphrase)
+                    finally:text=passphrase=None
+                    snapshot=t.inspect()
+                    conn=secrets.token_hex(16)
+                    found={"snapshot":snapshot.public(),"archive":None,"stage":None,"mode":probe.mode}
+                    with lock:
+                        pending["existing"]=(t,snapshot,conn)
+                        pending["existing_mode"]=probe.mode
+                        pending["ssh_probe"]=None
+                        state.update(existing=found,message=snapshot.reason)
+                    t=None
+                    return self.obj(200,{"existing":found})
+                except FlasherError as e:return self.obj(400,{"error":str(e)})
+                except Exception:return self.obj(400,{"error":"SSH 连接未完成，请重新核对设备与授权私钥"})
+                finally:
+                    if t is not None and hasattr(t,"dispose"):t.dispose()
+                    data.pop("private_key",None);data.pop("passphrase",None)
+                    with lock:state["busy"]=False
             if self.path in ("/api/existing-inspect","/api/existing-backup","/api/existing-stage","/api/existing-update"):
                 op=self.path.rsplit("/",1)[-1]
                 with lock:
                     if state["busy"] or state["flash"] is not None:
                         return self.obj(409,{"error":"请先完成当前任务"})
+                    official=pending.get("existing_mode")=="uboot"
                     if op=="existing-inspect":
                         if set(data)!={"address","pinned_hosts","identity","isolated","standard"} or not all(isinstance(data[k],str) and data[k].strip() for k in ("address","pinned_hosts","identity")):
                             return self.obj(400,{"error":"请输入管理地址、已核对的主机密钥及登录私钥"})
-                        pending.update(plan=None,capture=None,stock_session=None,existing=None,existing_capture=None,existing_stage=None,bootloader=None)
+                        reset_embedded()
+                        pending.update(plan=None,capture=None,stock_session=None,bootloader=None)
                         state.update(address="",device=None,archive=None,review=None,stock_web=None,migration=None,existing=None,bootloader=None)
                     elif pending["existing"] is None:
                         return self.obj(400,{"error":"请先识别当前设备"})
@@ -133,13 +203,18 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
                         pending["existing_capture"]=None
                         pending["existing_stage"]=None
                     elif op=="existing-update":
-                        if (not state["existing_write_enabled"] or state["existing_update_fault"] or
-                            pending["existing_capture"] is None or not pending["existing_stage"] or
-                            pending["existing_stage"].get("execution_available") is not True or
-                            set(data)!={"confirmation","rescue_confirm","secure_area_zero"} or
-                            data["confirmation"]!=existing.UPDATE_CONFIRMATION or data["rescue_confirm"] is not True or
-                            data["secure_area_zero"] is not True):
-                            return self.obj(400,{"error":"请完成实验引导更新预检，并确认独立救援及安全启动条件"})
+                        ready=pending["existing_stage"]
+                        common=(not state["existing_update_fault"] and pending["existing_capture"] is not None and
+                                ready and ready.get("execution_available") is True)
+                        if official:
+                            permitted=(state["existing_official"] and common and ready.get("mode")=="release-fip-update"
+                                       and set(data)=={"confirmation","rescue_confirm"} and
+                                       data["confirmation"]==OFFICIAL_CONFIRMATION and data["rescue_confirm"] is True)
+                        else:
+                            permitted=(state["existing_write_enabled"] and common and ready.get("mode")=="lab-fip-update"
+                                       and set(data)=={"confirmation","rescue_confirm","secure_area_zero"} and
+                                       data["confirmation"]==existing.UPDATE_CONFIRMATION and data["rescue_confirm"] is True and data["secure_area_zero"] is True)
+                        if not permitted:return self.obj(400,{"error":"请完成对应的引导更新预检，并明确确认写入与恢复准备"})
                     elif set(data) or pending["existing_capture"] is None:
                         return self.obj(400,{"error":"请先完成本机数据备份"})
                     state.update(busy=True,operation=op,progress=None,message="")
@@ -158,6 +233,7 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
                         found={"snapshot":snapshot.public(),"archive":None,"stage":None}
                         with lock:
                             pending["existing"]=(transport,snapshot,connection)
+                            pending["existing_mode"]="legacy"
                             state.update(existing=found,message=snapshot.reason)
                         return self.obj(200,{"existing":found})
                     except (FlasherError,OSError,ValueError,TypeError):
@@ -177,19 +253,25 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
                                 state["existing"]={**state["existing"],"archive":str(c.folder),"stage":None}
                                 state["message"]="当前分区与配置备份已复读校验"
                         elif op=="existing-stage":
+                            if official and state["existing_official"]:
+                                fetch_official(bundle,trusted_key)
                             result=existing.stage(t,captured,connection,bundle,trusted_key,
-                                allow_update=state["existing_write_enabled"] and not state["existing_update_fault"])
+                                allow_update=(state["existing_official"] if official else state["existing_write_enabled"]) and not state["existing_update_fault"],
+                                official_fip_update=official)
                             with lock:
                                 pending["existing_stage"]=result
                                 state["existing"]={**state["existing"],"stage":result}
                                 state["message"]=result["message"]
                         else:
                             result=existing.execute_fip_update(t,captured,connection,bundle,trusted_key,
-                                staged,data["confirmation"],data["rescue_confirm"],data["secure_area_zero"])
+                                staged,data["confirmation"],data["rescue_confirm"],data.get("secure_area_zero"),
+                                official_fip_update=official)
+                            if official and hasattr(t,"dispose"):t.dispose()
                             with lock:
                                 state["existing"]={**state["existing"],"stage":result}
                                 state["message"]=result["message"]
                     except existing.UpdateUncertain as e:
+                        if hasattr(t,"dispose"):t.dispose()
                         with lock:
                             state["existing_update_fault"]=True
                             state["existing"]={**state["existing"],"stage":{**staged,"execution_available":False,
@@ -230,7 +312,8 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
                             pending["capture"]=None
                             state["migration"]=None
                             pending["stock_session"]=secrets.token_hex(16)
-                            pending.update(existing=None,existing_capture=None,existing_stage=None,bootloader=None)
+                            reset_embedded()
+                            pending["bootloader"]=None
                             state.update(existing=None,bootloader=None)
                     elif self.path=="/api/stock-management":
                         result,url=stock_web.management(previous,data.get("authorized"))
@@ -452,7 +535,7 @@ def create_server(client=RecoveryClient, port=0, release_dir=None, trusted_key=N
                     state["bootloader"]=None
                 if self.path == "/api/inspect":
                     state.update(address="", device=None,stock_web=None,existing=None)
-                    pending.update(existing=None,existing_capture=None,existing_stage=None)
+                    reset_embedded()
                     pending["capture"]=None
                     pending["stock_session"]=None
                     state["migration"]=None
@@ -563,6 +646,11 @@ def main():
     p.add_argument("--enable-existing-md-update-candidate", action="store_true", help="Explicit isolated standard MD FIP update qualification mode")
     p.add_argument("--enable-lab-write", action="store_true", help="Lab-only system flash after explicit confirmation")
     args = p.parse_args()
+    if not args.release_dir and not args.trusted_public_key:
+        here=Path(__file__).resolve().parent
+        if (here/"release/release.json").is_file() and (here/"release/release.sig").is_file():
+            args.release_dir=here/"release"
+            args.trusted_public_key=here/"release-keys/flasher-ed25519-public.raw"
     if bool(args.release_dir) != bool(args.trusted_public_key):
         p.error("Both release directory and independently trusted public key are required")
     key = args.trusted_public_key.read_bytes() if args.trusted_public_key else None

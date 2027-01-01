@@ -49,3 +49,49 @@ def pair_matches(records,raw,snapshot):
                 snapshot.row("fip")[3]==9 and snapshot.row("fip")[5]==PREIMAGE_PIN[1] and
                 pin("bl2")==BL2_PIN and pin("fip")==PREIMAGE_PIN and
                 (sha(raw),len(raw))==FIP_PIN)
+
+
+def fetch_fip(bundle,key,*,opener=None):
+    """Fetch only the exact signed public FIP if not already available locally."""
+    import os,secrets,urllib.request,urllib.parse
+    from release_manifest import verify_asset
+    validate_catalog(bundle,key)
+    root,raw,sig,_=bundle
+    c=verify_release(raw,sig,key)
+    asset=next(x for x in c["assets"] if x["kind"]=="fip")
+    path=root/asset["filename"]
+    if path.exists() or path.is_symlink():
+        return verify_asset(asset,path)
+    require(asset["filename"]=="an7581-nokia-xg-040g-md-bl31-u-boot.fip","发行 FIP 名称异常")
+    url="https://github.com/Snowail/Graphite-U-Boot/releases/download/uboot-1.0.0/"+asset["filename"]
+    hosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"}
+    def allowed(u):
+        q=urllib.parse.urlsplit(u)
+        return q.scheme=="https" and q.hostname in hosts and q.port in (None,443) and not q.username and not q.password
+    class StrictRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,hdrs,newurl):
+            require(allowed(newurl),"引导下载地址异常")
+            return super().redirect_request(req,fp,code,msg,hdrs,newurl)
+    opener=opener or urllib.request.build_opener(StrictRedirect())
+    tmp=root/(".download-"+secrets.token_hex(8))
+    try:
+        with opener.open(urllib.request.Request(url,headers={"User-Agent":"Graphite-Flasher/1.0.0"}),timeout=20) as response:
+            require(allowed(response.geturl()),"引导下载地址异常")
+            fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            count=0;h=hashlib.sha256()
+            with os.fdopen(fd,"wb") as f:
+                while True:
+                    chunk=response.read(65536)
+                    if not chunk:break
+                    count+=len(chunk);require(count<=asset["size"],"引导下载长度异常")
+                    h.update(chunk);f.write(chunk)
+                f.flush();os.fsync(f.fileno())
+            require(count==asset["size"] and h.hexdigest()==asset["sha256"],"引导下载校验失败")
+        require(not path.exists() and not path.is_symlink(),"本地引导文件已改变")
+        os.replace(tmp,path)
+        return verify_asset(asset,path)
+    except FlasherError:raise
+    except (OSError,ValueError):
+        raise FlasherError("无法下载签名引导。请从 Graphite U-Boot 官方发行下载对应 FIP，放入 release 目录后重试。") from None
+    finally:
+        if tmp.exists():tmp.unlink()

@@ -489,12 +489,12 @@ def fit_check(raw):
     require(any(nodes.get("/images/"+x.decode("ascii"),{}).get("type")==b"filesystem\0" for x in loadables if x),"FIT 根文件系统缺失")
     return True
 
-def signed_assets(bundle,key):
+def signed_assets(bundle,key,*,fip_only=False):
     require(bundle and key,"请加载可信签名的 Graphite 发布包")
     root,raw,sig,_=bundle
     catalog=verify_release(raw,sig,key)
     result={}
-    for kind in ("fip","sysupgrade-itb"):
+    for kind in (("fip",) if fip_only else ("fip","sysupgrade-itb")):
         rows=[a for a in catalog["assets"] if a["kind"]==kind and a["match"]==MATCH]
         require(len(rows)==1,"缺少标准 MD 的唯一签名组件："+kind)
         a=rows[0];p=verify_asset(a,root/a["filename"])
@@ -597,7 +597,7 @@ def stage(transport,c,connection,bundle,key,allow_update=False,*,official_fip_up
     for r in m["files"]:
         if r["name"] in ("fip","bosa","ri","bl2"):
             require(sha(transport.read(current,r["name"]))==r["sha256"],"当前分区已改变："+r["name"])
-    release,assets=signed_assets(bundle,key)
+    release,assets=signed_assets(bundle,key,fip_only=official_fip_update)
     folder=c.folder/("candidate-"+secrets.token_hex(4))
     folder.mkdir(mode=0o700)
     for kind,(a,p) in assets.items():
@@ -626,13 +626,14 @@ def stage(transport,c,connection,bundle,key,allow_update=False,*,official_fip_up
         try:fip_check((c.folder/"fip.bin").read_bytes())
         except FlasherError:qualified=False
     summary={"release":release,"folder":str(folder),"bootloader_matches":matches,
-             "fip":assets["fip"][0]["filename"],"firmware":assets["sysupgrade-itb"][0]["filename"],
+             "fip":assets["fip"][0]["filename"],"firmware":assets["sysupgrade-itb"][0]["filename"] if "sysupgrade-itb" in assets else None,
              "mode":"provisioning-blocked" if blocked else ("recovery-required" if matches else (("release-fip-update" if official_fip_update else "lab-fip-update") if qualified else "staged-only")),
              "provisioning_blocked":blocked,
              "writes_performed":False,"execution_available":qualified,
              "message":("首次配置交接尚未完成。请先完成向导，再更新引导及系统。" if provision=="pending" else
                         "交接分区含未知数据或无法核对。请先人工检查，不更新引导及系统。" if blocked else
-                        "当前引导与签名 Graphite U-Boot 一致。进入恢复模式后重新备份并安装。"
+                        ("当前引导已与目标一致，无需重复更新。" if official_fip_update else
+                        "当前引导与签名 Graphite U-Boot 一致。进入恢复模式后重新备份并安装。")
                         if matches else ("已核对正式引导更新组合。确认已完成备份且准备恢复方式后，可更新 FIP。" if official_fip_update else
                         "已核对受限引导更新候选。确认串口救援与安全启动条件后，可执行实验更新。")
                         if qualified else "签名组件与备份已就绪。当前引导更新尚需实机验证，请使用已验证的专用恢复流程。")}
@@ -664,7 +665,7 @@ def execute_fip_update(transport,c,connection,bundle,key,staged,confirmation,res
     for role in ("bl2","fip","ubootenv","ubootenv2","bosa","ri"):
         require(sha(transport.read(current,role))==records[role]["sha256"],"当前分区已改变："+role)
     fip_check((c.folder/"fip.bin").read_bytes())
-    release,assets=signed_assets(bundle,key);a,_=assets["fip"]
+    release,assets=signed_assets(bundle,key,fip_only=official_fip_update);a,_=assets["fip"]
     target_pin=FIP_PIN if official_fip_update else QUALIFIED_FIP_PIN
     require((a["sha256"],a["size"])==target_pin and release==staged.get("release"),"未登记的引导更新组件")
     folder=Path(staged["folder"])
@@ -710,7 +711,8 @@ def execute_fip_update(transport,c,connection,bundle,key,staged,confirmation,res
         raise UpdateUncertain("引导更新结果待确认。请保持供电，检查串口与当前设备状态，不要重复写入。") from e
     return {**staged,"bootloader_matches":True,"execution_available":False,"writes_performed":True,
             "mode":"recovery-required","update_state":"complete",
-            "message":"Graphite U-Boot 已写入并独立回读校验，校准、身份与其他分区保持一致。请进入恢复模式继续安装系统。"}
+            "message":("Graphite U-Boot 已更新并通过回读校验。请自行重启光猫，即可继续使用现有系统。" if official_fip_update else
+            "Graphite U-Boot 已写入并独立回读校验，校准、身份与其他分区保持一致。请进入恢复模式继续安装系统。")}
 
 def check_recovery_fip(recovery,device,bundle,key):
     """Read before the v1 full backup; legacy read invalidates old receipts."""

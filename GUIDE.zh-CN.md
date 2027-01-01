@@ -3,10 +3,10 @@
 ## 准备
 
 1. Python 3.10+；Windows 双击 `Graphite-Flasher.cmd`，macOS / Linux 运行
-   `sh start.command`。助手在本地浏览器打开。
+   `sh start.command`。助手在本地浏览器打开。首次启动自动准备本地 SSH 和签名组件。
 2. 当前光猫与主网断开。电脑专用网卡与光猫 LAN1 直连，光纤暂不连接。
    专用网卡不设置默认网关，电脑仍可使用另一网卡上网。
-3. 根据设备当前系统选择「原厂系统」「现有 OpenWrt」或「Graphite U-Boot」，
+3. 根据设备当前系统选择「原厂系统」「现有 OpenWrt」、「Graphite U-Boot」或「仅更新 U-Boot」，
    点击检测并核对机型。此预览默认提供备份及准备，
    标准 Nokia MD 的正式自动迁移需另行登记匹配的正式发行包。
 
@@ -31,7 +31,13 @@ SSH/USB 备用只读采集器可按 collector/BUILD.md 从对应源码构建。
 使用独立入口检测兼容性，并用已获授权的 root SSH 和可信主机密钥备份引导、校准、
 身份和现有系统配置。签名的匹配发行包可以预检准备。有 Graphite U-Boot 的设备
 可继续使用对应恢复流程；使用助手完成安装时以 Graphite U-Boot 为目标。
-标准 MD 精确既有引导组合可使用专用 FIP-only 更新命令行，详见 EXISTING-OPENWRT.md；其他组合仍按专用恢复流程处理。
+标准 MD 精确既有引导组合使用「仅更新 U-Boot」入口。详见 EXISTING-OPENWRT.md；其他组合按专用恢复流程处理。
+
+## 仅更新 U-Boot
+选择独立入口，填写当前管理 IPv4；正常局域网可直接使用。
+助手自动核对已知 SSH 主机，首次连接确认独立核验的实际指纹。选择或粘贴自己的 SSH 私钥，
+有密码的私钥填写密码。备份后下载并校验官方 FIP，确认更新；成功后自行重启即可。
+本入口无需寻找 known_hosts，不使用系统 SSH、不刷写系统 FIT。
 
 ## Graphite U-Boot 恢复模式
 

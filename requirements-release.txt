@@ -1,2 +1,3 @@
-# Optional: verify signed releases with an independently trusted key.
+# Local signature verification and embedded SSH transport.
 cryptography>=41.0.7
+paramiko==4.0.0
