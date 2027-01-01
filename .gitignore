@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+backups/
+
+# Locally built and user-specific files
+bootstrap-src/an758x_mtd_rw.ko
+**/target/
+collector/graphite-stock-inspect
+release/
+*.pub
+*.sig
+*.pem
+*.zip
+*.tar.gz

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PonWrt Graphite · 刷机助手</title>
+<style>
+:root{color-scheme:dark;--bg:#111315;--card:#191c20;--border:#2b3036;--muted:#9299a3;--fg:#ecedf0;--green:#71b997;--accent:#91aebb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1060px;margin:auto;padding:36px 30px}.brand{display:flex;gap:14px;align-items:center;margin-bottom:34px}
+.logo{width:44px;height:44px;display:grid;place-items:center;border:1px solid #3d4a50;border-radius:13px;font-size:23px;color:var(--green)}
+.brand strong{font-size:22px;letter-spacing:-.6px}.muted{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:230px 1fr;gap:28px}nav{padding-top:8px}
+.step{display:flex;align-items:center;gap:13px;padding:14px 0;color:var(--muted)}.step span{display:grid;place-items:center;border:1px solid var(--border);border-radius:50%;width:30px;height:30px;color:var(--muted)}
+.step.active{color:var(--fg)}.step.active span{color:#101b15;background:var(--green);border-color:var(--green);font-weight:700}
+.card{border:1px solid var(--border);border-radius:14px;padding:24px;background:var(--card);margin-bottom:16px}
+h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:-.7px}h2{font-size:18px;margin-bottom:14px}
+.hint{color:var(--muted);margin:8px 0 20px}.row{display:flex;gap:10px;align-items:center}.row>*{min-width:0}#workflow-choice .row{flex-wrap:wrap}#workflow-choice button{flex:1 1 auto;white-space:normal;text-align:center;line-height:1.4}#existing-archive{overflow-wrap:anywhere}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+input[type=text], input[type=password], select{background:#111418;color:var(--fg);border:1px solid #363e45;border-radius:8px;padding:11px 12px;width:100%;font:inherit}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 19px;white-space:nowrap;color:#142019;background:var(--green);cursor:pointer}
+button:disabled{opacity:.38;cursor:not-allowed}.secondary{color:var(--fg);background:#30363c}
+.status{display:flex;gap:9px;align-items:center;color:var(--muted);margin-top:16px;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:#747d86}.dot.on{background:var(--green)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:18px 0}.fact{padding:13px;background:#15181b;border-radius:9px}.fact small{color:var(--muted);display:block}
+.options{display:flex;gap:18px;flex-wrap:wrap}.options label{color:var(--fg)}.options input,input[type=checkbox]{accent-color:var(--green)}
+progress{width:100%;accent-color:var(--green);height:11px;margin-top:15px}.pill{font-size:12px;color:#a6c8b8;background:#233b31;border-radius:20px;padding:4px 12px}
+footer{font-size:12px;color:var(--muted);margin-top:20px}
+[hidden]{display:none!important}@media(max-width:700px){main{padding:24px 16px}.grid{display:block}nav{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0}.step{padding:3px 0}.facts{grid-template-columns:1fr}.row{flex-wrap:wrap}.row button{width:100%}}
+</style>
+</head>
+<body><main><div class="brand"><div class="logo">◈</div><div><strong>PonWrt Graphite</strong><div class="muted">刷机助手 · 本地开发预览</div></div></div>
+<div class="grid"><nav><div class="step active" id="s1"><span>1</span>连接设备</div><div class="step" id="s2"><span>2</span>备份数据</div><div class="step" id="s3"><span>3</span>安装准备</div><div class="step"><span>4</span>完成</div></nav>
+<section><h1>安装前的准备</h1><p class="hint" id="workflow-intro">将电脑网线直连光猫，选择设备当前的系统。</p>
+<div class="card" id="workflow-choice"><h2>正在使用哪种系统？</h2><div class="row"><button id="choose-stock" class="secondary">原厂系统</button><button id="choose-existing" class="secondary">已刷入 OpenWrt / ImmortalWrt</button><button id="choose-recovery" class="secondary">U-Boot 恢复页</button></div></div>
+<p class="hint" id="existing-fault" hidden>引导更新结果待确认。请保持供电，检查串口与当前设备状态；本次会话停止刷写。</p>
+<div class="card" id="existing-connect" hidden>
+<h2>01 · 连接现有系统</h2>
+<p class="hint">适用于 OpenWrt、ImmortalWrt、PonWrt、ZWRt、OpenONU。使用已授权的 root SSH 密钥登录。</p>
+<label for="existing-address">管理地址</label>
+<input id="existing-address" type="text" value="192.168.1.1" autocomplete="off">
+<label for="existing-hosts">已核对的主机密钥文件（known_hosts）</label>
+<input id="existing-hosts" type="text" autocomplete="off" placeholder="本机文件路径">
+<label for="existing-key">SSH 登录私钥</label>
+<input id="existing-key" type="text" autocomplete="off" placeholder="本机已授权私钥路径">
+<p class="muted">主机密钥请与设备控制台核对；文件中只保留这台设备的一条记录。私钥仅由本机 SSH 使用。</p>
+<label><input type="checkbox" id="existing-isolated"> 已拔掉光纤，电脑通过专用网线直连</label>
+<label><input type="checkbox" id="existing-standard"> 已核对机身为标准版 Nokia XG-040G-MD</label>
+<div class="row"><button id="existing-detect">识别设备与布局</button></div>
+<p class="status" id="existing-connect-status" role="status"></p>
+<div class="facts" id="existing-facts" hidden>
+<div class="fact"><small>当前系统</small><b id="existing-os"></b></div>
+<div class="fact"><small>机型</small><b id="existing-model"></b></div>
+<div class="fact"><small>闪存与布局</small><b id="existing-layout"></b></div>
+<div class="fact"><small>内核</small><b id="existing-kernel"></b></div>
+</div>
+</div>
+<div class="card" id="existing-backup-card" hidden>
+<h2>02 · 备份当前数据</h2>
+<p class="hint">保存引导、校准、身份分区及系统配置。校准和身份按当前设备内容保存，原厂来源请自行保留记录。</p>
+<label for="existing-dest">电脑备份目录</label><input id="existing-dest" type="text">
+<div class="row" style="margin-top:12px"><button id="existing-backup">备份并校验</button></div>
+<p class="status" id="existing-backup-status" role="status"></p>
+<p class="hint" id="existing-archive"></p>
+</div>
+<div class="card" id="existing-stage-card" hidden>
+<h2>03 · 安装准备</h2>
+<p class="hint">先核对 Graphite U-Boot，再安装目标固件。保留现有校准和身份分区；系统配置单独保存。</p>
+<div class="row"><button id="existing-stage">校验引导与固件</button></div>
+<p class="status" id="existing-stage-status" role="status"></p>
+<div class="facts" id="existing-stage-facts" hidden>
+<div class="fact"><small>目标版本</small><b id="existing-release"></b></div>
+<div class="fact"><small>Graphite U-Boot</small><b id="existing-fip-state"></b></div>
+<div class="fact" style="grid-column:1/-1;overflow-wrap:anywhere"><small>校验后文件</small><b id="existing-candidate-dir"></b></div>
+</div>
+<div id="existing-update-confirm" hidden>
+<p class="hint">更新引导期间请保持供电和网线连接。</p>
+<label><input type="checkbox" id="existing-rescue"> 已准备独立串口救援</label>
+<label><input type="checkbox" id="existing-secure"> 已从串口确认 SECURE_AREA=0</label>
+<div class="row"><button id="existing-update">更新 Graphite U-Boot（实验）</button></div>
+</div>
+<div class="row" id="existing-recovery-next" hidden><button id="existing-use-recovery">进入恢复页校验</button></div>
+</div>
+<div class="card" id="stock-web-card" hidden><div id="stock-connected-summary" hidden><div class="row" style="justify-content:space-between"><h2 style="margin:0">原厂维护连接</h2><button class="secondary" id="stock-change">修改连接</button></div><p class="status"><i class="dot on"></i><span id="stock-connection-label"></span></p></div><div id="stock-connect-form"><h2>01 · 连接原厂光猫</h2>
+<p class="hint">电脑网线直连光猫，拔掉光纤。先检测现有的维护连接。未开启时，在原厂网页输入你已经获得的超级管理员账号和密码。</p>
+<div class="facts"><div><label for="stock-profile">机型</label><select id="stock-profile"><option value="nokia-md-mobile-standard">Nokia XG-040G-MD · 移动标准版</option><option value="other">其他原厂机型</option></select></div>
+<div><label for="stock-scheme">管理协议</label><select id="stock-scheme"><option value="http">HTTP</option><option value="https">HTTPS</option></select></div></div>
+<label for="stock-address">原厂管理地址</label><input type="text" id="stock-address" value="192.168.1.1">
+<label><input type="checkbox" id="stock-isolated"> 已确认机型与独立直连网络</label>
+<div class="row"><button id="stock-route-probe" class="secondary">检查专用网卡</button><button id="stock-open">检测现有维护连接</button></div><p class="status" id="stock-route-result" role="status"></p>
+<div id="stock-ports-status" hidden style="margin-top:18px"><div class="facts"><div class="fact"><small>SSH</small><b id="stock-ssh-status"></b></div><div class="fact"><small>Telnet</small><b id="stock-telnet-status"></b></div></div></div><div id="stock-existing-step" hidden>
+<label>已有的授权维护服务</label><div class="row"><select id="stock-existing-service"><option value="ssh">SSH</option><option value="telnet">Telnet</option></select></div>
+<label><input type="checkbox" id="stock-existing-authorized"> 我有权限使用此维护连接</label><button id="stock-existing-next">继续备份</button></div>
+<div id="stock-native-open" hidden style="margin-top:16px"><button id="stock-login-link" class="secondary">打开原厂登录页</button></div>
+<div id="stock-service-step" hidden style="margin-top:20px"><h2>02 · 启用本地维护</h2><p class="hint" id="stock-service-guide">在原厂页面使用你已有的管理员账号登录，确认设备与机型。</p>
+<label><input type="checkbox" id="stock-authorized"> 已使用自己取得的超级管理员凭据登录</label>
+<button id="stock-service-open" class="secondary">打开维护设置</button></div>
+<div id="stock-access-step" hidden style="margin-top:20px"><label for="stock-service">实际启用的维护服务</label>
+<div class="row"><select id="stock-service"><option value="telnet">Telnet</option><option value="ssh">SSH</option></select></div>
+<label><input type="checkbox" id="stock-enabled"> 已在原厂管理页启用，且仅用于本机直连</label>
+<button id="stock-probe" class="secondary">检查连接</button></div><p class="status" id="stock-web-status" role="status"></p></div></div>
+<div id="stock-direct" class="card" hidden><h2>03 · 创建原厂备份</h2><p class="hint">填写原厂 SSH/Telnet 的独立终端账号（若与网页登录不同），一根网线即可保存原厂四个导出文件。此连接使用明文 Telnet，仅适用于独立测试网线（SSH 可用时优先使用 SSH）。</p>
+<div class="facts"><div><label for="stock-user">已授权终端账号</label><input type="text" id="stock-user" autocomplete="off"></div>
+<div><label for="stock-password">终端密码</label><input type="password" id="stock-password" autocomplete="off"></div></div>
+<label><input type="checkbox" id="stock-maintenance"> 登录后还需使用已授权的维护账号</label>
+<div id="stock-maintenance-fields" hidden><div class="facts"><div><label for="stock-muser">第二维护账号</label><input type="text" id="stock-muser" autocomplete="off"></div><div><label for="stock-mpass">维护密码</label><input type="password" id="stock-mpass" autocomplete="off"></div></div><p class="muted">请填写你已经拥有的维护权限账号。助手会使用正常 su 登录，随后核对 UID。</p></div>
+<label for="stock-direct-dest">保存目录</label><input type="text" id="stock-direct-dest">
+<label><input type="checkbox" id="stock-plain-consent"> 确认仅通过专用网线传输终端凭据</label>
+<button id="stock-telnet-backup">开始原厂备份</button><p class="status" id="stock-direct-result" role="status"></p>
+<p class="muted">标准移动 MD 的原厂 Web / Telnet / HTTP 一线备份已实机验证。其他原厂版本可使用下方 U 盘或 SSH 导出。</p></div>
+<div id="stock-migration" class="card" hidden><h2>04 · 原厂迁移</h2><p class="hint" id="migration-candidate"></p><div id="migration-stages"></div><p class="hint">同机原始数据由新引导程序与新系统完成一次性交接；实验克隆仍需独立核验 SSH 主机公钥，不生成原始身份回执。</p><p class="status" id="migration-blocker"></p><div class="row"><button id="migration-proof-retry" class="secondary" hidden>继续等待交接证明</button></div><div id="migration-auth" hidden><label>再次输入原厂终端账号</label><input id="migration-user" autocomplete="off"><label>终端密码</label><input id="migration-password" type="password" autocomplete="off"><label><input id="migration-physical" type="checkbox">已核对标准 MD 实物，专用隔离网线，仅连接这一台设备</label><label><input id="migration-rescue" type="checkbox">已有完整独立救援方案且已验证</label><label><input id="migration-secure" type="checkbox">串口已确认 SECURE_AREA=0</label><label><input id="migration-original" type="checkbox">此次备份确为同一台设备原始数据（实验/克隆请勿勾选）</label><label>实验模式：新系统串口核验的 known_hosts 文件（10.0.0.1，独立核验）</label><input id="migration-hosts"><label>实验模式：新系统已授权的 SSH 私钥文件</label><input id="migration-identity"></div><button id="migration-start" disabled>开始首次安装</button></div><div class="card" id="recovery-device"><h2>识别光猫</h2><label for="ip">恢复页地址</label><div class="row"><input id="ip" type="text" value="192.168.0.1"><button id="detect">检测设备</button></div>
+<div class="status" id="recovery-status"><i class="dot" id="dot"></i><span id="status">等待连接</span></div>
+<div id="facts" class="facts" hidden><div class="fact"><small>设备型号</small><b id="model"></b></div><div class="fact"><small>闪存容量</small><b id="flash"></b></div><div class="fact"><small>引导版本</small><b id="version"></b></div><div class="fact"><small>板级数据</small><b id="parts"></b></div></div></div>
+<p class="hint" id="recovery-guide" hidden>先安装与发布包匹配的 Graphite U-Boot，再安装系统。</p><div id="backup-card" class="card" hidden><h2>备份与校验</h2><p class="hint">为这台设备创建独立备份目录，自动校验下载的文件。</p>
+<div class="options"><label><input type="radio" name="scope" value="full" checked> <span id="scope-label">整片 Flash + 板级数据（推荐）</span></label><label id="board-only"><input type="radio" name="scope" value="board"> 仅板级数据</label></div>
+<label for="dest">备份保存位置</label><input id="dest" type="text"><div style="margin-top:16px" class="row"><button id="backup">开始备份</button><span class="muted" id="job"></span></div>
+<progress hidden id="progress" value="0" max="100"></progress><p class="hint" id="result"></p></div>
+<div id="prepare-card" class="card" hidden><h2>选择固件与校验</h2>
+<p class="hint">选择经过签名验证且匹配当前光猫的固件，将镜像上传到恢复页内存进行升级预检。</p>
+<div class="facts"><div class="fact"><small>发布版本</small><b id="release-label"></b></div><div class="fact"><small>硬件版本</small><b id="variant-label"></b></div></div>
+<div id="variant-check" class="options" hidden><label><input id="standard" type="checkbox"> 已根据实物确认是标准版（非 USB-SFP 等变体）</label></div>
+<p class="hint">正式升级会清除原系统设置。此开发预览只校验和上传镜像，不刷写闪存。</p>
+<div class="row"><button id="prepare">校验并上传</button><span class="muted" id="prepare-job"></span></div>
+<div id="review-facts" class="facts" hidden><div class="fact" style="grid-column:1/-1;overflow-wrap:anywhere"><small>匹配镜像</small><b id="review-image"></b></div><div class="fact" style="grid-column:1/-1;overflow-wrap:anywhere"><small>SHA-256</small><b id="review-hash"></b></div></div>
+<p class="hint" id="review-result"></p><p class="status" id="bootloader-gate"></p>
+<div id="execute-box" hidden><p class="hint">刷写会清除原系统设置，完成前请勿关闭光猫电源。</p><button id="execute">确认并刷写（测试）</button></div>
+<p id="flash-result" class="hint" role="status"></p></div>
+<div id="bundle-note" class="card muted"><span class="pill">安装准备</span>　启动时载入经过独立可信公钥验证的发布包，即可继续固件校验。</div>
+<details class="card" id="stock-ssh-details"><summary>使用已有 SSH 连接创建备份</summary>
+<p class="hint">适用于已确认的标准版 Nokia XG-040G-MD。使用已验证的 SSH 主机别名与只读采集器，保存整包、引导、校准和身份数据。</p>
+<label for="stock-model"><input type="checkbox" id="stock-model"> 实物为标准版 MD，电脑已直连测试光猫</label>
+<label for="stock-alias">原厂系统的 SSH 别名</label><input id="stock-alias" type="text" autocomplete="off">
+<label for="stock-dest">电脑上的备份目录</label><input id="stock-dest" type="text">
+<div class="row" style="margin-top:12px"><button id="stock-capture">创建原厂备份</button></div><p class="hint" id="stock-job" role="status"></p></details>
+<details class="card"><summary>使用 U 盘导入原厂备份</summary>
+<p class="hint">将本包的 collector/graphite-stock-inspect 放在光猫支持的 U 盘中，使用已有授权的原厂维护终端运行采集器 --stream 并将输出保存至 U 盘。详细步骤见中文指南。将 U 盘接回电脑后选择生成的数据流文件。</p>
+<label for="stock-stream-path">本地采集流文件</label><input type="text" id="stock-stream-path">
+<label for="stock-stream-dest">电脑备份目录</label><input type="text" id="stock-stream-dest">
+<div class="row" style="margin-top:12px"><button id="stock-stream-import">导入并校验</button></div><p class="status" id="stock-stream-result"></p></details>
+<details class="card"><summary>检查已有的 Nokia MD 原厂备份</summary>
+<p class="hint">对照整包导出文件和独立分区，查看校准与身份备份是否完整。文件留在这台电脑上。</p>
+<label for="stock-file">本地 ZIP 路径</label><div class="row"><input id="stock-file" type="text" autocomplete="off"><button class="secondary" id="stock-check">检查备份</button></div>
+<p role="status" id="stock-result"></p></details><footer>Graphite · 所有操作在本机完成</footer></section></div></main>
+<script>
+const token="__SESSION_TOKEN__", by=id=>document.getElementById(id);
+async function getState(){const res=await fetch('/api/state',{headers:{'X-Graphite-Session':token}});return res.json()}
+async function post(path,data){const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Graphite-Session':token},body:JSON.stringify(data)});const v=await res.json();if(!res.ok)throw new Error(v.error);return v}
+by('stock-check').onclick=async()=>{const b=by('stock-check'),r=by('stock-result');b.disabled=true;r.textContent='正在比对…';try{const v=await post('/api/stock-check',{path:by('stock-file').value.trim()});r.textContent='✓ 原始文件内容一致：'+v.report.partitions.map(p=>p.name+'（'+p.bytes+' 字节）').join('、')+'。请随原机器保存。'}catch(e){r.textContent=e.message}finally{b.disabled=false}};
+by("stock-capture").onclick=async()=>{
+try{await post("/api/stock-capture",{alias:by("stock-alias").value.trim(),dest:by("stock-dest").value.trim(),standard:by("stock-model").checked});by("stock-job").textContent="正在连接…"}catch(e){by("stock-job").textContent=e.message}};
+let current=false,device=null,mode="recovery",stockSession=null;
+function selectMode(m){
+ mode=m;showDevice(null);
+ for(const choice of ["stock","existing","recovery"])by("choose-"+choice).classList.toggle("secondary",m!==choice);
+ by("workflow-intro").textContent=m==="stock"?"从原厂网页完成身份验证、开启维护通道，并创建首份设备备份。":m==="existing"?"通过现有系统识别设备，备份当前数据并准备 Graphite 引导和固件。":"进入 U-Boot 恢复页，识别设备、备份并检查匹配的 Graphite 引导与固件。";
+ by("stock-web-card").hidden=m!=="stock";
+ by("recovery-device").hidden=m!=="recovery";
+ by("recovery-status").hidden=m!=="recovery";
+ by("existing-connect").hidden=m!=="existing";
+ by("existing-backup-card").hidden=true;by("existing-stage-card").hidden=true;
+ by("stock-ssh-details").hidden=m==="existing";
+ by("stock-stream-import").closest("details").hidden=m==="existing";
+ by("stock-check").closest("details").hidden=m==="existing";
+ by("recovery-guide").hidden=true;
+ by("stock-direct").hidden=true;
+ by("stock-connected-summary").hidden=true;by("stock-connect-form").hidden=false;
+ by("stock-migration").hidden=m!=="stock";
+ by("bundle-note").hidden=m!=="recovery";
+}
+by("choose-stock").onclick=()=>selectMode("stock");
+by("choose-existing").onclick=()=>selectMode("existing");
+by("choose-recovery").onclick=()=>selectMode("recovery");
+by("existing-detect").onclick=async()=>{
+ const b=by("existing-detect");b.disabled=true;
+ by("existing-connect-status").textContent="正在通过 SSH 识别…";
+ by("existing-facts").hidden=true;by("existing-backup-card").hidden=true;by("existing-stage-card").hidden=true;by("existing-rescue").checked=false;by("existing-secure").checked=false;
+ try{
+  const r=await post("/api/existing-inspect",{address:by("existing-address").value.trim(),pinned_hosts:by("existing-hosts").value.trim(),identity:by("existing-key").value.trim(),isolated:by("existing-isolated").checked,standard:by("existing-standard").checked});
+  renderExisting(r.existing,false,true);
+ }catch(e){by("existing-connect-status").textContent=e.message}
+ finally{b.disabled=false}
+};
+by("existing-backup").onclick=async()=>{
+ by("existing-backup").disabled=true;by("existing-backup-status").textContent="正在备份…";
+ try{await post("/api/existing-backup",{dest:by("existing-dest").value.trim()})}
+ catch(e){by("existing-backup-status").textContent=e.message;by("existing-backup").disabled=false}
+};
+by("existing-stage").onclick=async()=>{
+ by("existing-stage").disabled=true;by("existing-stage-status").textContent="正在核对签名组件…";by("existing-rescue").checked=false;by("existing-secure").checked=false;
+ try{await post("/api/existing-stage",{})}
+ catch(e){by("existing-stage-status").textContent=e.message;by("existing-stage").disabled=false}
+};
+by("existing-update").onclick=async()=>{
+ if(!by("existing-rescue").checked||!by("existing-secure").checked){by("existing-stage-status").textContent="请先确认串口救援和安全启动条件。";return}
+ if(!confirm("确认仅更新 Graphite U-Boot？中途断电可能需要串口救援，不会重建 UBI 或改写校准与身份分区。"))return;
+ by("existing-update").disabled=true;by("existing-stage-status").textContent="正在写入并回读引导…";
+ try{await post("/api/existing-update",{confirmation:"UPDATE GRAPHITE U-BOOT",rescue_confirm:true,secure_area_zero:true})}
+ catch(e){by("existing-stage-status").textContent=e.message}
+};
+by("existing-use-recovery").onclick=()=>{
+ if(!confirm("请先按设备的恢复方式进入 Graphite U-Boot，保持直连网线。进入后点击识别设备。"))return;
+ selectMode("recovery");
+};
+function renderExisting(e,busy,release,operation,message,progress){
+ if(mode!=="existing"||!e)return;
+ const d=e.snapshot;
+ by("existing-facts").hidden=false;
+ by("existing-os").textContent=d.distribution+" "+d.release;
+ by("existing-model").textContent=d.board;
+ by("existing-layout").textContent=d.nand_bytes?Math.round(d.nand_bytes/1048576)+" MiB · "+d.layout:d.layout;
+ by("existing-kernel").textContent=d.kernel;
+ by("existing-connect-status").textContent=d.compatible?"✓ "+d.reason:d.reason;
+ by("existing-backup-card").hidden=!d.compatible;
+ by("existing-backup").disabled=busy||!d.compatible;
+ by("s2").classList.toggle("active",!!e.archive);
+ by("s3").classList.toggle("active",!!e.stage);
+ by("existing-archive").textContent=e.archive||"";
+ if(e.archive)by("existing-backup-status").textContent="✓ 备份已复读校验";
+ else if(operation==="existing-backup")by("existing-backup-status").textContent=busy?"正在备份"+(progress?" · "+progress.target:""):message;
+ by("existing-stage-card").hidden=!e.archive;
+ by("existing-stage").disabled=busy||!release||!e.archive;
+ by("existing-stage-facts").hidden=!e.stage;
+ by("existing-recovery-next").hidden=!e.stage?.bootloader_matches||e.stage?.provisioning_blocked===true;
+ by("existing-update-confirm").hidden=!e.stage?.execution_available;
+ by("existing-update").disabled=busy||!e.stage?.execution_available;
+ if(e.stage){
+  by("existing-release").textContent=e.stage.release;
+  by("existing-fip-state").textContent=e.stage.update_state==="uncertain"?"待确认":e.stage.bootloader_matches?"已匹配":"待更新";
+  by("existing-candidate-dir").textContent=e.stage.folder;
+  by("existing-stage-status").textContent=e.stage.message;
+ }else if(operation==="existing-update")by("existing-stage-status").textContent=busy?"正在写入并回读引导…":message;
+ else if(operation==="existing-stage")by("existing-stage-status").textContent=busy?"正在核对签名组件…":message;
+ else if(!release)by("existing-stage-status").textContent="载入可信签名发布包后继续。";
+}
+async function navigateStock(path,data){let w=window.open("about:blank","_blank");if(w)w.opener=null;try{const v=await post(path,data);if(w)w.location.href=v.url;else by("stock-web-status").textContent="允许弹出管理网页后重试。";return v}catch(e){if(w)w.close();throw e}}
+by("stock-route-probe").onclick=async()=>{const b=by("stock-route-probe");b.disabled=true;try{const r=await post("/api/route-probe",{address:by("stock-address").value.trim(),isolated:by("stock-isolated").checked});by("stock-route-result").textContent="✓ 专用网卡 "+r.probe.interface+" · 三阶段直连路由已就绪"}catch(e){by("stock-route-result").textContent=e.message}finally{b.disabled=false}};
+by("stock-open").onclick=async()=>{try{
+ const r=await post("/api/stock-start",{address:by("stock-address").value.trim(),scheme:by("stock-scheme").value,profile:by("stock-profile").value,isolated:by("stock-isolated").checked});
+ stockSession=r.stock;by("stock-authorized").checked=false;by("stock-enabled").checked=false;by("stock-existing-authorized").checked=false;
+ const ports=r.stock.services||{},has=ports.ssh||ports.telnet,select=by("stock-existing-service");
+ by("stock-ports-status").hidden=false;by("stock-ssh-status").textContent=ports.ssh?"已开启":"未开启";by("stock-telnet-status").textContent=ports.telnet?"已开启":"未开启";
+ Array.from(select.options).forEach(o=>o.disabled=!ports[o.value]);select.value=ports.ssh?"ssh":"telnet";
+ by("stock-existing-step").hidden=!has;by("stock-native-open").hidden=false;by("stock-service-step").hidden=!!has;by("stock-access-step").hidden=true;by("stock-direct").hidden=true;
+ by("stock-service-guide").textContent=r.stock.profile==="nokia-md-mobile-standard"?"输入你已经获得的超级管理员账号和密码，再打开原厂维护设置。":"按该机型原厂说明书，在已登录的管理员页面开启维护服务。";
+ by("stock-web-status").textContent=has?"已有维护服务，直接登录备份即可。":"当前维护服务关闭，请先使用原厂网页开启。";
+}catch(e){by("stock-web-status").textContent=e.message}};
+by("stock-login-link").onclick=()=>{if(!stockSession)return;const w=window.open(stockSession.management_url,"_blank","noopener,noreferrer");by("stock-service-step").hidden=false};
+function showStockAccess(s){
+ by("stock-direct").hidden=!(s.profile==="nokia-md-mobile-standard"&&s.service==="telnet"&&s.reachable);
+ if(s.reachable){by("stock-connected-summary").hidden=false;by("stock-connect-form").hidden=true;by("stock-connection-label").textContent=s.address+" · "+(s.service==="ssh"?"SSH":"Telnet")+" 已连通";by("s2").classList.add("active")}
+ if(s.reachable&&s.service==="ssh"){by("stock-ssh-details").open=true;if(!by("stock-alias").value)by("stock-alias").value=s.address;if(s.profile==="nokia-md-mobile-standard")by("stock-model").checked=true}
+}
+by("stock-existing-next").onclick=async()=>{try{
+ const r=await post("/api/stock-select-existing",{service:by("stock-existing-service").value,authorized:by("stock-existing-authorized").checked});
+ stockSession=r.stock;showStockAccess(r.stock)
+}catch(e){by("stock-web-status").textContent=e.message}};
+by("stock-service-open").onclick=async()=>{try{await navigateStock("/api/stock-management",{authorized:by("stock-authorized").checked});by("stock-access-step").hidden=false;by("stock-web-status").textContent="在原厂页面启用并保存后，回到助手检查连接。"}catch(e){by("stock-web-status").textContent=e.message}};
+by("stock-change").onclick=()=>{by("stock-connected-summary").hidden=true;by("stock-connect-form").hidden=false;by("stock-direct").hidden=true;by("s2").classList.remove("active")};
+by("stock-probe").onclick=async()=>{by("stock-probe").disabled=true;try{const r=await post("/api/stock-access-check",{service:by("stock-service").value,enabled:by("stock-enabled").checked});stockSession=r.stock;showStockAccess(r.stock);by("stock-web-status").textContent=r.stock.reachable?(r.stock.service==="ssh"?"SSH 服务可达，可使用下方 SSH 采集。":"Telnet 服务可达，请使用已有维护权限的终端账号。"):"维护服务暂未连通，请确认原厂页面已启用。"}catch(e){by("stock-web-status").textContent=e.message}finally{by("stock-probe").disabled=false}};
+by("stock-maintenance").onchange=()=>{by("stock-maintenance-fields").hidden=!by("stock-maintenance").checked;if(!by("stock-maintenance").checked){by("stock-muser").value="";by("stock-mpass").value=""}};
+by("stock-telnet-backup").onclick=async()=>{const p=by("stock-password"),q=by("stock-mpass");let pass=p.value,second=q.value;p.value=q.value="";try{await post("/api/stock-telnet-capture",{username:by("stock-user").value.trim(),password:pass,dest:by("stock-direct-dest").value.trim(),plain_local_consent:by("stock-plain-consent").checked,maintenance_enabled:by("stock-maintenance").checked,maintenance_username:by("stock-muser").value.trim(),maintenance_password:second});by("stock-direct-result").textContent="正在采集…"}catch(e){by("stock-direct-result").textContent=e.message}finally{pass=second=""}};
+by("stock-stream-import").onclick=async()=>{try{await post("/api/stock-import-stream",{path:by("stock-stream-path").value.trim(),dest:by("stock-stream-dest").value.trim()});by("stock-stream-result").textContent="正在校验…"}catch(e){by("stock-stream-result").textContent=e.message}};
+
+function showDevice(d){current=!!d;device=d;by("standard").checked=false;by("prepare-card").hidden=true;by("review-facts").hidden=true;by('facts').hidden=!current;by('backup-card').hidden=!current;by('dot').classList.toggle('on',current);by('s2').classList.toggle('active',current);if(d){by('scope-label').textContent=d.protocol==='graphite-v1'&&d.capabilities?.board_backup!=='catalog-v1'?'整片 Flash（当前引导仅支持整片导出）':'整片 Flash + 单独板级数据（推荐）';by('board-only').hidden=d.protocol==='graphite-v1';if(d.protocol==='graphite-v1')document.querySelector('input[value=full]').checked=true;by('model').textContent=d.model;by('flash').textContent=(d.flash_bytes/1048576).toFixed(0)+' MiB';by('version').textContent=d.version;by('parts').textContent=d.board_data.map(x=>x.name).join(' / ');by('status').textContent='设备已连接'}}
+by('detect').onclick=async()=>{by('detect').disabled=true;showDevice(null);by('status').textContent='正在识别…';try{showDevice((await post('/api/inspect',{address:by('ip').value.trim()})).device)}catch(e){by('status').textContent='未能识别恢复页，请检查网线与恢复模式'}finally{by('detect').disabled=false}}
+by('backup').onclick=async()=>{by('backup').disabled=true;by('detect').disabled=true;by('result').textContent='';by('job').textContent='正在备份…';try{await post('/api/backup',{scope:document.querySelector('input[name="scope"]:checked').value,dest:by('dest').value.trim()})}catch(e){by('job').textContent=e.message;by('backup').disabled=false;by('detect').disabled=false}}
+by('execute').onclick=async()=>{if(!confirm('确认刷写当前已校验镜像？原设置将清除，请保持电源连接。'))return;by('execute').disabled=true;try{await post('/api/execute',{confirmation:'ERASE SETTINGS'})}catch(e){by('flash-result').textContent=e.message}};
+by('prepare').onclick=async()=>{by('prepare').disabled=true;by('detect').disabled=true;by('backup').disabled=true;by('review-facts').hidden=true;by('review-result').textContent='';by('prepare-job').textContent='正在校验并上传…';try{await post('/api/prepare',{confirmed_standard:by('standard').checked})}catch(e){by('prepare-job').textContent=e.message}};
+async function tick(){try{const s=await getState();
+const migration=s.first_install;
+by("existing-fault").hidden=!s.existing_update_fault;
+by("stock-migration").hidden=mode!=="stock";
+if(migration){by("migration-candidate").textContent=migration.candidate;
+const box=by("migration-stages");box.replaceChildren(...migration.stages.map((stage)=>{const line=document.createElement("p");line.className="status";line.textContent=(stage.status==="complete"?"✓ ":stage.status==="failed"?"✕ ":stage.status==="running"?"◌ ":stage.status==="tested"?"○ ":stage.status==="skipped"?"– ":"· ")+stage.label+(stage.status==="failed"?" · 失败":stage.status==="running"?" · 进行中":stage.status==="tested"?" · 已完成实验验证":"");return line}));
+by("migration-blocker").textContent=migration.blocker||"";by("migration-start").disabled=s.busy||!!s.flash||s.existing_update_fault||!migration.enabled;by("migration-auth").hidden=!migration.enabled;by("migration-proof-retry").hidden=!migration.proof_retry;by("migration-proof-retry").disabled=s.busy||!migration.proof_retry;by("migration-proof-retry").textContent=migration.wait_phase==="commit-pending"?"继续确认持久记录":migration.wait_phase==="committed-await-boot"?"启动后继续等待证明":"继续等待交接证明";}
+
+for(const id of ["stock-direct-dest","stock-stream-dest"]){if(!by(id).value)by(id).value=s.default_dest}
+for(const id of ["stock-open","stock-service-open","stock-probe","stock-telnet-backup","stock-stream-import","stock-change","stock-existing-next","stock-login-link","choose-stock","choose-existing","choose-recovery","existing-detect"]){by(id).disabled=s.busy||!!s.flash}
+for(const [op,id] of [["stock-telnet-capture","stock-direct-result"],["stock-import-stream","stock-stream-result"]]){if(s.operation===op)by(id).textContent=s.busy?(s.progress?"采集并校验 "+Math.floor(100*s.progress.done/s.progress.total)+"%":"正在连接或准备采集器…"):s.message}
+if(!by('stock-dest').value)by('stock-dest').value=s.default_dest;by('stock-capture').disabled=s.busy||!!s.flash;if(s.operation==='stock-capture')by('stock-job').textContent=s.busy?(s.progress?'正在采集或复读校验 '+s.progress.target+' · '+Math.floor(100*s.progress.done/s.progress.total)+'%':'正在连接…'):s.message;if(!by('dest').value)by('dest').value=s.default_dest;if(mode==='recovery'&&s.device&&!current)showDevice(s.device);by('backup').disabled=s.busy||!!s.flash;by('detect').disabled=s.busy||!!s.flash;by('progress').hidden=!s.busy||!s.progress;
+if(s.progress){by('progress').value=s.progress.done*100/s.progress.total;by('job').textContent=s.progress.target+' · '+Math.round(by('progress').value)+'%'}
+if(!s.busy&&s.archive){by('job').textContent='✓ 备份完成';by('result').textContent=s.archive;}else if(!s.busy&&s.operation==='backup'&&s.message){by('job').textContent='备份失败';by('result').textContent=s.message}
+const canPrepare=mode==='recovery'&&!!(s.release&&s.archive&&device?.protocol==='graphite-v1'&&device.system_upgrade_ready);
+by('prepare-card').hidden=!canPrepare;by('bundle-note').hidden=mode!=='recovery'||!!s.release;
+if(mode==="recovery")by('s3').classList.toggle('active',canPrepare);
+by("recovery-guide").hidden=mode!=="recovery"||!s.device||!!s.bootloader?.ready;
+if(mode==="recovery"&&s.device)by("recovery-guide").textContent=s.bootloader?.message||"先确认 Graphite U-Boot 与可信发布包匹配，再安装系统。";
+if(!by("existing-dest").value)by("existing-dest").value=s.default_dest;
+renderExisting(s.existing,s.busy,s.release,s.operation,s.message,s.progress);
+if(canPrepare){const known=device.layout.variant_known===true;by('release-label').textContent=s.release;by('variant-label').textContent=known?device.layout.variant:'待确认';by('variant-check').hidden=known;
+by('bootloader-gate').textContent=s.bootloader?.message||'请先核对 Graphite U-Boot。';
+by('prepare').disabled=s.busy||!!s.flash||!s.bootloader?.ready||(known?device.layout.variant!=='standard':!by('standard').checked);
+if(s.operation==='prepare'){if(s.busy){by('prepare-job').textContent='正在校验并上传…'}else if(s.review){by('prepare-job').textContent='✓ 预检通过';by('review-facts').hidden=false;by('review-image').textContent=s.review.image;by('review-hash').textContent=s.review.sha256;by('review-result').textContent='镜像已在恢复页内存中完成校验。'}else if(s.message){by('prepare-job').textContent='预检失败';by('review-result').textContent=s.message}}
+by('execute-box').hidden=!(s.lab_write&&s.review?.bootloader_ready&&!s.busy&&!s.flash&&!s.existing_update_fault);
+if(s.operation==='execute'){by('prepare-job').textContent=s.busy?'正在刷写…':'刷写任务结束';by('flash-result').textContent=s.busy?s.message:s.flash?.state==='complete'?'✓ 刷写任务完成。请确认重启进入系统。':s.flash?'请保留当前恢复页面并检查任务结果：'+JSON.stringify(s.flash):'';}
+}
+}catch(e){}}
+by("migration-proof-retry").onclick=async()=>{
+ by("migration-proof-retry").disabled=true;
+ try{await post("/api/first-install-proof-retry",{})}
+ catch(e){by("migration-blocker").textContent=e.message}
+};
+by("migration-start").onclick=async()=>{if(!confirm("确认首次安装？现有系统设置将清除。"))return;try{await post("/api/first-install",{confirmation:"FIRST INSTALL STANDARD MD",username:by("migration-user").value,password:by("migration-password").value,physical_confirm:by("migration-physical").checked,rescue_confirm:by("migration-rescue").checked,secure_area_zero:by("migration-secure").checked,original_confirm:by("migration-original").checked,pinned_hosts:by("migration-hosts").value,identity:by("migration-identity").value})}catch(e){by("migration-blocker").textContent=e.message}finally{by("migration-password").value=""}};
+selectMode("recovery");tick();setInterval(tick,600)
+</script></body></html>

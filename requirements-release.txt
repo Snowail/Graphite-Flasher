@@ -1,0 +1,2 @@
+# Optional: verify signed releases with an independently trusted key.
+cryptography>=41.0.7
