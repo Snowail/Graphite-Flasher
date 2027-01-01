@@ -31,7 +31,7 @@ SSH/USB 备用只读采集器可按 collector/BUILD.md 从对应源码构建。
 使用独立入口检测兼容性，并用已获授权的 root SSH 和可信主机密钥备份引导、校准、
 身份和现有系统配置。签名的匹配发行包可以预检准备。有 Graphite U-Boot 的设备
 可继续使用对应恢复流程；使用助手完成安装时以 Graphite U-Boot 为目标。
-现有系统的自动 FIP 写入需单独登记正式资产。详见 EXISTING-OPENWRT.md。
+标准 MD 精确既有引导组合可使用专用 FIP-only 更新命令行，详见 EXISTING-OPENWRT.md；其他组合仍按专用恢复流程处理。
 
 ## Graphite U-Boot 恢复模式
 

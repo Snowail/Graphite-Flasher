@@ -174,11 +174,18 @@ def parse_snapshot(raw, standard):
         base={f"ubi0_{i}" for i in range(7)}
         if set(vols) not in (base,base|{"ubi0_127"}):
             return "检测到非标准 UBI 卷布局，请使用手动恢复"
-        # fit.new is renamed only after verification; ordinary upgrade can
-        # swap the numeric IDs of fit and rootfs_data. Match these by name.
-        if {vols["ubi0_5"][0],vols["ubi0_6"][0]}!={"fit","rootfs_data"}:
+        # Only two independently observed standard-MD installed layouts.
+        # The system upgrade can exchange the fit/rootfs_data IDs within each
+        # layout; fixed protected roles have prescribed IDs in each variant.
+        names={idx:vols[f"ubi0_{idx}"][0] for idx in range(7)}
+        legacy=(all(names[idx]==name for idx,name in FIXED_VOLUMES.items()) and
+                {names[5],names[6]}=={"fit","rootfs_data"})
+        installed=(names[0]=="fip" and names[2]=="ri" and names[3]=="bosa" and
+                   names[4]=="ubootenv" and names[5]=="ubootenv2" and
+                   {names[1],names[6]}=={"fit","rootfs_data"})
+        if not (legacy or installed):
             return "系统与配置卷名称不匹配"
-        known={**FIXED_VOLUMES,5:vols["ubi0_5"][0],6:vols["ubi0_6"][0]}
+        known=names
         for idx,name in known.items():
             r=vols[f"ubi0_{idx}"]
             if (r[0]!=name or r[1]!=("static" if idx==0 else "dynamic") or
@@ -187,9 +194,9 @@ def parse_snapshot(raw, standard):
                 return "卷状态异常：" + name
             if idx==0 and (r[2]!=9 or r[4]>1048576):
                 return "引导程序卷容量不匹配"
-            if idx in (1,2) and (r[2]!=1 or r[4]!=LEB):
+            if name in ("ubootenv","ubootenv2") and (r[2]!=1 or r[4]!=LEB):
                 return "引导环境卷容量不匹配"
-            if idx in (3,4) and (r[2]!=3 or r[4]!=3*LEB):
+            if name in ("bosa","ri") and (r[2]!=3 or r[4]!=3*LEB):
                 return "校准或身份卷长度不匹配"
         if "ubi0_127" in vols and vols["ubi0_127"] != ("provisioning","dynamic",2,LEB,2*LEB,0,0):
             return "扩展分区布局未识别"
@@ -202,8 +209,10 @@ def parse_snapshot(raw, standard):
 
 class SSH:
     """Explicit key-authenticated, pinned, route-bound OpenSSH transport."""
-    def __init__(self,address,pinned_hosts,identity,isolated,standard,*,router=route,run=None):
-        require(isolated is True,"请拔掉光纤并确认电脑通过专用网线直连")
+    def __init__(self,address,pinned_hosts,identity,isolated,standard,*,router=route,run=None,official_fip_update=False):
+        require(isolated is True or official_fip_update is True,"请拔掉光纤并确认电脑通过专用网线直连")
+        if official_fip_update is True and router is route:
+            router=lambda address:route(address,allow_default=True)
         self.address=private_ipv4(address);self.standard=standard is True
         self.router=router;self.run=run
         self.interface,self.source=router(self.address)
@@ -289,9 +298,19 @@ class SSH:
         require(len(raw)==n,"分区读取长度不匹配："+role)
         return raw
 
-    def write_fip(self,snapshot,raw,records):
-        require(snapshot.ready and (sha(raw),len(raw))==QUALIFIED_FIP_PIN,"未登记的引导更新组件")
-        require(records["bl2"]["sha256"] in QUALIFIED_BL2,"当前预加载器尚未登记为兼容")
+    def current_bootloader(self,snapshot):
+        check="[ \"$(cat /proc/sys/kernel/random/boot_id)\" = '"+snapshot.boot+"' ] && "
+        value=self.call(check+"[ -r /proc/device-tree/chosen/u-boot,version ] && tr -d '\\000\\n\\r' < /proc/device-tree/chosen/u-boot,version",256)
+        return text_field(value.decode("ascii"))
+
+    def write_fip(self,snapshot,raw,records,*,official_fip_update=False):
+        if official_fip_update:
+            from existing_release import pair_matches,INCUMBENT_VERSION
+            require(pair_matches(records,raw,snapshot),"当前运行引导组件不是已登记的精确组合")
+            require(self.current_bootloader(snapshot)==INCUMBENT_VERSION,"当前启动引导与 FIP 备份不一致")
+        else:
+            require(snapshot.ready and (sha(raw),len(raw))==QUALIFIED_FIP_PIN,"未登记的引导更新组件")
+            require(records["bl2"]["sha256"] in QUALIFIED_BL2,"当前预加载器尚未登记为兼容")
         require(all(re.fullmatch(r"[0-9a-f]{64}",records[k]["sha256"]) for k in ("bl2","fip","ubootenv","ubootenv2","bosa","ri")),"备份摘要异常")
         require(len(raw)<=snapshot.row("fip")[3]*LEB,"引导组件超过卷容量")
         # Every interpolated value is a fixed name, validated decimal,
@@ -307,6 +326,9 @@ class SSH:
           '[ -x /usr/sbin/ubiupdatevol ]',
           'command -v sha256sum >/dev/null',
         ]
+        if official_fip_update:
+            from existing_release import INCUMBENT_VERSION
+            checks.append('[ "$(tr -d \'\\000\\n\\r\' < /proc/device-tree/chosen/u-boot,version)" = "%s" ]'%INCUMBENT_VERSION)
         for node,record in snapshot.mtd:
             name,size,erase,page,oob,offset,typ=record
             for attr,value in (("name",name),("size",size),("erasesize",erase),("writesize",page),("oobsize",oob),("type",typ)):
@@ -340,6 +362,7 @@ cat > "$tmp"
 [ "$(cat /sys/class/ubi/ubi0_0/corrupted)" = 0 ]
 [ "$(cat /sys/class/ubi/ubi0_0/upd_marker)" = 0 ]
 [ "$(hash /dev/ubi0_0)" = "%s" ]
+sync
 printf 'GRAPHITE_FIP_UPDATED\\n'
 """%(len(raw),target)
         reply=self.call(command,64,timeout=180,payload=raw)
@@ -562,7 +585,10 @@ def recovery_provisioning_clear(device):
     if state is None:return device.get("capabilities",{}).get("first_install_handoff")!="durable-v2"
     return state in ("absent","empty")
 
-def stage(transport,c,connection,bundle,key,allow_update=False):
+def stage(transport,c,connection,bundle,key,allow_update=False,*,official_fip_update=False):
+    if official_fip_update:
+        from existing_release import validate_catalog
+        validate_catalog(bundle,key)
     verify_capture(c,connection)
     current=transport.inspect()
     require(current.ready and current.immutable()==c.snapshot.immutable(),"设备或布局已改变，请重新备份")
@@ -583,48 +609,72 @@ def stage(transport,c,connection,bundle,key,allow_update=False):
     provision=provisioning_state(transport,current)
     blocked=not provisioning_clear(provision)
     records={r["name"]:r for r in m["files"]}
-    qualified=(allow_update is True and not matches and not blocked and
-        (assets["fip"][0]["sha256"],assets["fip"][0]["size"])==QUALIFIED_FIP_PIN and
-        records["bl2"]["sha256"] in QUALIFIED_BL2 and hasattr(transport,"write_fip"))
+    if official_fip_update:
+        from existing_release import pair_matches,INCUMBENT_VERSION
+        try:
+            qualified=(allow_update is True and not matches and not blocked and
+                hasattr(transport,"write_fip") and hasattr(transport,"current_bootloader") and
+                pair_matches(records,(folder/assets["fip"][0]["filename"]).read_bytes(),current) and
+                transport.current_bootloader(current)==INCUMBENT_VERSION)
+        except (FlasherError,OSError,ValueError,UnicodeError):
+            qualified=False
+    else:
+        qualified=(allow_update is True and not matches and not blocked and
+            (assets["fip"][0]["sha256"],assets["fip"][0]["size"])==QUALIFIED_FIP_PIN and
+            records["bl2"]["sha256"] in QUALIFIED_BL2 and hasattr(transport,"write_fip"))
     if qualified:
         try:fip_check((c.folder/"fip.bin").read_bytes())
         except FlasherError:qualified=False
     summary={"release":release,"folder":str(folder),"bootloader_matches":matches,
              "fip":assets["fip"][0]["filename"],"firmware":assets["sysupgrade-itb"][0]["filename"],
-             "mode":"provisioning-blocked" if blocked else ("recovery-required" if matches else ("lab-fip-update" if qualified else "staged-only")),
+             "mode":"provisioning-blocked" if blocked else ("recovery-required" if matches else (("release-fip-update" if official_fip_update else "lab-fip-update") if qualified else "staged-only")),
              "provisioning_blocked":blocked,
              "writes_performed":False,"execution_available":qualified,
              "message":("首次配置交接尚未完成。请先完成向导，再更新引导及系统。" if provision=="pending" else
                         "交接分区含未知数据或无法核对。请先人工检查，不更新引导及系统。" if blocked else
                         "当前引导与签名 Graphite U-Boot 一致。进入恢复模式后重新备份并安装。"
-                        if matches else "已核对受限引导更新候选。确认串口救援与安全启动条件后，可执行实验更新。"
+                        if matches else ("已核对正式引导更新组合。确认已完成备份且准备恢复方式后，可更新 FIP。" if official_fip_update else
+                        "已核对受限引导更新候选。确认串口救援与安全启动条件后，可执行实验更新。")
                         if qualified else "签名组件与备份已就绪。当前引导更新尚需实机验证，请使用已验证的专用恢复流程。")}
     save_file(folder/"plan.json",json.dumps(summary,ensure_ascii=False,indent=2).encode())
     return summary
 
-def execute_fip_update(transport,c,connection,bundle,key,staged,confirmation,rescue,secure):
-    """One-shot exact tested MD FIP update; caller restricts to lab mode."""
-    require(confirmation==UPDATE_CONFIRMATION and rescue is True and secure is True,
-            "请确认引导更新、独立救援及 SECURE_AREA=0")
+def execute_fip_update(transport,c,connection,bundle,key,staged,confirmation,rescue,secure,*,official_fip_update=False):
+    """One-shot exact FIP-only update; raw stock and older lab gates unaffected."""
+    if official_fip_update:
+        from existing_release import validate_catalog,CONFIRMATION,INCUMBENT_VERSION,pair_matches,FIP_PIN
+        validate_catalog(bundle,key)
+        require(confirmation==CONFIRMATION and rescue is True,"请确认仅更新引导及已准备恢复方式")
+        mode="release-fip-update"
+    else:
+        require(confirmation==UPDATE_CONFIRMATION and rescue is True and secure is True,
+                "请确认引导更新、独立救援及 SECURE_AREA=0")
+        mode="lab-fip-update"
     require(isinstance(staged,dict) and staged.get("execution_available") is True and
-            staged.get("mode")=="lab-fip-update" and staged.get("bootloader_matches") is False,
-            "请重新完成实验引导更新预检")
+            staged.get("mode")==mode and staged.get("bootloader_matches") is False,
+            "请重新完成引导更新预检")
     m=verify_capture(c,connection);records={r["name"]:r for r in m["files"]}
-    require(records["bl2"]["sha256"] in QUALIFIED_BL2,"当前预加载器尚未登记为兼容")
+    if not official_fip_update:
+        require(records["bl2"]["sha256"] in QUALIFIED_BL2,"当前预加载器尚未登记为兼容")
     current=transport.inspect()
     require(current.ready and current.immutable()==c.snapshot.immutable(),"设备或布局已改变")
     require(provisioning_clear(provisioning_state(transport,current)),"交接分区尚未清空，请先完成首次配置")
+    if official_fip_update:
+        require(transport.current_bootloader(current)==INCUMBENT_VERSION,"当前启动引导与 FIP 备份不一致")
     for role in ("bl2","fip","ubootenv","ubootenv2","bosa","ri"):
         require(sha(transport.read(current,role))==records[role]["sha256"],"当前分区已改变："+role)
     fip_check((c.folder/"fip.bin").read_bytes())
     release,assets=signed_assets(bundle,key);a,_=assets["fip"]
-    require((a["sha256"],a["size"])==QUALIFIED_FIP_PIN and release==staged.get("release"),"未登记的引导更新组件")
+    target_pin=FIP_PIN if official_fip_update else QUALIFIED_FIP_PIN
+    require((a["sha256"],a["size"])==target_pin and release==staged.get("release"),"未登记的引导更新组件")
     folder=Path(staged["folder"])
     require(folder.parent==c.folder and folder.is_dir() and not folder.is_symlink(),"候选目录已改变")
     for kind,(asset,_) in assets.items():
         verify_asset(asset,folder/asset["filename"])
     raw=(folder/a["filename"]).read_bytes()
-    require((sha(raw),len(raw))==QUALIFIED_FIP_PIN,"引导组件已改变")
+    require((sha(raw),len(raw))==target_pin,"引导组件已改变")
+    if official_fip_update:
+        require(pair_matches(records,raw,current),"当前引导与预加载器组合未登记")
     fip_check(raw)
     require(c.fip_hash!=a["sha256"],"当前 Graphite U-Boot 已匹配")
     journal=c.folder/"fip-update-attempt.json"
@@ -638,7 +688,10 @@ def execute_fip_update(transport,c,connection,bundle,key,staged,confirmation,res
             save_file(tmp,value);os.replace(tmp,journal)
     record("started-no-auto-retry")
     try:
-        transport.write_fip(current,raw,records)
+        if official_fip_update:
+            transport.write_fip(current,raw,records,official_fip_update=True)
+        else:
+            transport.write_fip(current,raw,records)
         after=transport.inspect()
         require(after.ready and after.system==current.system and after.boot==current.boot and after.mtd==current.mtd,
                 "引导更新后设备或布局异常")
